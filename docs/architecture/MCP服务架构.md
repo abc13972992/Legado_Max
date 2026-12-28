@@ -39,6 +39,17 @@ data/repository/BookTagRepository   标签用例层（MCP 工具与标签管理�
 - **事务可注入**。`BookTagRepository` 的批量写通过构造参数注入事务执行器（默认 `appDb.withTransaction`），
   纯 JVM 测试注入 `{ it() }`——注意 `{ it }` 只会返回代码块而不会执行它（Kotlin 隐式 Unit 收敛），曾因此
   挂过 10 个测试。
+- **交互调试只做静默观测**（`interaction_debug` 模块，2026-12-27 新增）。探针不启动 Activity、不弹
+  AlertDialog、不开 WebView 登录页；`reader_pay_probe` 的 `dry_run=false` 以无界面宿主真实执行 payAction
+  （真实网络请求），但不模拟支付、不打开支付页、不绕过站内付费、不复刻 isTrue() 清缓存刷目录；
+  探针提示经 `ToastUtils.recordSilentToast()` 只进 `DebugEventCenter.TOAST`（`silent=true` 标记），
+  不在界面显示。纯逻辑（脱敏/分类/形态判定）抽在 `model/debug/InteractionDebugProbe`，纯 JVM 可测。
+- **调试锁统一**。`book_source_debug`/`rss_source_debug` 与 `reader_pay_probe`（dry_run=false）共用
+  `McpServer.debugRunLock`；冲突时不再抛错，返回 ok=false + `retry_after_seconds=35`，
+  `debug_session_status` 可查询占用状态。
+- **定时任务只管规则，不触发执行**（`auto_task` 模块，2026-12-27 新增）。走 AutoTask 的 Room DAO
+  （替代 cache.put + 临时书源 hack）；明确不提供 run_auto_task，避免经 MCP 绕过单次任务 90s 预算
+  与任务间恢复窗口；保存后只 `refreshSchedule()`。
 
 ## 2. 传输与生命周期
 
@@ -62,7 +73,7 @@ data/repository/BookTagRepository   标签用例层（MCP 工具与标签管理�
 
 ## 3. 工具清单与归属
 
-共 115 个工具，模块划分（用户决策：标签是书架子能力，不单列模块）：
+共 129 个工具，模块划分（用户决策：标签是书架子能力，不单列模块）：
 
 | 模块 id | 工具数 | 说明 |
 | --- | --- | --- |
@@ -72,7 +83,9 @@ data/repository/BookTagRepository   标签用例层（MCP 工具与标签管理�
 | `rss` | 27 | 订阅源 10 + 订阅内容 17（`rss_source_debug` schema 在源模块、执行在 `McpServer`） |
 | `bookshelf` | 51 | 书架 38 + 标签 13 |
 | `settings` | 16 | 目录/净化/字典规则 |
-| `developer` | 6 | 网络日志（`DebugEventCenter.NETWORK`）与 App 调试日志（`AppLog`） |
+| `developer` | 9 | 网络日志（`DebugEventCenter.NETWORK`）、App 调试日志（`AppLog`）、Toast 日志与 MCP 调试锁状态 |
+| `interaction_debug` | 5 | 阅读页登录/购买与书源登录的静默观测（`InteractionDebugMcpTools` + `model/debug/InteractionDebugProbe`） |
+| `auto_task` | 6 | 定时任务规则 CRUD（`AutoTaskMcpTools`，不提供立即执行） |
 
 归属由 `McpToolCatalogTest` 钉死：每个注册工具必须恰好归属一个模块，目录不允许有"幽灵工具"。
 
@@ -88,7 +101,8 @@ data/repository/BookTagRepository   标签用例层（MCP 工具与标签管理�
 ## 5. 验证方法
 
 - 单测：`McpToolCatalogTest`（归属/幽灵工具/模块覆盖）、`BookTagRepositoryTest`（标签语义）、
-  `BookshelfTagMcpToolsTest`（wire 校验）、纯工具件测试（分页/文本匹配）。
+  `BookshelfTagMcpToolsTest`（wire 校验）、`InteractionDebugMcpToolsTest`（脱敏/分类/形态判定与 wire 校验）、
+  `AutoTaskMcpToolsTest`（规则输入归一化与 wire 校验）、纯工具件测试（分页/文本匹配）。
 - 真机冒烟（root 设备）：`adb root` 后 `am start` 管理页 + `am start-foreground-service` 拉起服务，
   `adb forward tcp:18080 tcp:<port>` 后本机 `curl` 打 initialize/tools/list/抽样工具；模块开关在页面点击后
   立即用 `tools/list` 复核。

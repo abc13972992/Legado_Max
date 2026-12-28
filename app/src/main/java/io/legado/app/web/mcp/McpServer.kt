@@ -21,6 +21,7 @@ import io.legado.app.model.Debug
 import io.legado.app.model.debug.DebugCategory
 import io.legado.app.model.debug.DebugEvent
 import io.legado.app.model.debug.DebugLevel
+import io.legado.app.model.debug.ToastContext
 import io.legado.app.model.jsSource.isJsSource
 import io.legado.app.model.webBook.SearchModel
 import io.legado.app.ui.book.search.SearchScope
@@ -82,6 +83,8 @@ object McpServer {
     private const val MAX_DEBUG_LOG_LIMIT = 100
     private const val DEFAULT_DEBUG_LOG_STACK_CHARS = 16 * 1024
     private const val MAX_DEBUG_LOG_STACK_CHARS = 64 * 1024
+    private const val DEFAULT_TOAST_LOG_LIMIT = 20
+    private const val MAX_TOAST_LOG_LIMIT = 100
 
     /**
      * 工具结果的 text 已经是同一份 JSON 的序列化；超过该长度时不再重复内嵌
@@ -93,8 +96,20 @@ object McpServer {
     /**
      * 串行化所有调试类工具（书源/订阅源调试共用同一个 [Debug.callback] 单例），
      * 两个调试请求并发时后来者必须失败而不是互相覆盖回调。
+     * interaction_debug 的 reader_pay_probe(dry_run=false) 也占用同一把锁（C06）。
      */
-    private val debugRunLock = ReentrantLock()
+    internal val debugRunLock = ReentrantLock()
+
+    /** 当前调试会话信息：类型与开始时间，供 debug_session_status 查询。 */
+    internal data class DebugSessionInfo(val type: String, val startMillis: Long)
+
+    internal val debugSession = AtomicReference<DebugSessionInfo?>(null)
+
+    /** 锁冲突时建议客户端等待的秒数（硬约束 C06：等 30~40s 重试一次）。 */
+    internal const val DEBUG_RETRY_AFTER_SECONDS = 35
+
+    /** 静默探针 toast 的事件标签，与 ToastUtils.recordSilentToast 保持一致。 */
+    internal const val SILENT_TOAST_TAG = "silent"
 
     /** Release builds default to off; debug builds are on so tests do not depend on prefs. */
     fun isEnabled(): Boolean = BuildConfig.DEBUG || appCtx.getPrefBoolean(PreferKey.mcpService, false)
@@ -418,6 +433,30 @@ object McpServer {
             name = "debug_log_clear",
             description = "Clear the in-memory app debug log window.",
             properties = emptyMap()
+        ),
+        tool(
+            name = "toast_log_list",
+            description = "List in-app toast messages with rule/activity context (login success/failure, pay prompts, etc.). Data source already exists in DebugEventCenter.TOAST; this is a read-only window.",
+            properties = mapOf(
+                "offset" to mapOf("type" to "number", "default" to 0),
+                "limit" to mapOf(
+                    "type" to "number",
+                    "default" to DEFAULT_TOAST_LOG_LIMIT,
+                    "maximum" to MAX_TOAST_LOG_LIMIT
+                ),
+                "keyword" to stringSchema("Optional keyword matched against toast text, activity, or source name."),
+                "after_id" to mapOf("type" to "string", "description" to "Only return events newer than this toast id")
+            )
+        ),
+        tool(
+            name = "toast_log_clear",
+            description = "Clear the in-memory toast event window before reproducing an issue.",
+            properties = emptyMap()
+        ),
+        tool(
+            name = "debug_session_status",
+            description = "Report the MCP debug session state: whether the debug lock is held, whether a native debugger is active, the current debug type and elapsed time, and a suggested retry_after_seconds when locked.",
+            properties = emptyMap()
         )
     )
 
@@ -431,6 +470,8 @@ object McpServer {
         "settings" to SettingsMcpTools::tools,
         "rss" to { RssSourceMcpTools.tools() + RssContentMcpTools.tools() },
         "explore" to ExploreMcpTools::tools,
+        "interaction_debug" to InteractionDebugMcpTools::tools,
+        "auto_task" to AutoTaskMcpTools::tools,
     )
 
     private val toolDefinitions: List<Map<String, Any>> by lazy {
@@ -578,6 +619,9 @@ object McpServer {
             "debug_log_list" -> listDebugLogs(arguments)
             "debug_log_get" -> getDebugLog(arguments)
             "debug_log_clear" -> clearDebugLogs()
+            "toast_log_list" -> listToastLogs(arguments)
+            "toast_log_clear" -> clearToastLogs()
+            "debug_session_status" -> getDebugSessionStatus()
             else -> callModuleTool(name, arguments)
                 ?: throw IllegalArgumentException("Unknown tool: $name")
         }
@@ -609,6 +653,8 @@ object McpServer {
             ?: RssSourceMcpTools.call(name, arguments)
             ?: RssContentMcpTools.call(name, arguments)
             ?: ExploreMcpTools.call(name, arguments)
+            ?: InteractionDebugMcpTools.call(name, arguments)
+            ?: AutoTaskMcpTools.call(name, arguments)
 
     /** `tools/call` has to honour the same switch as `tools/list`, or the toggle is fake. */
     private fun requireModuleEnabled(toolName: String) {
@@ -964,7 +1010,13 @@ object McpServer {
                 }
             }
             try {
-                check(debugRunLock.tryLock()) { "Another MCP debugger is active; finish it first" }
+                if (!debugRunLock.tryLock()) {
+                    return McpModuleSupport.result(
+                        "rss_source_debug", null,
+                        "Another MCP debugger is active; finish it first (retry_after_seconds=$DEBUG_RETRY_AFTER_SECONDS)"
+                    )
+                }
+                debugSession.set(DebugSessionInfo("rss_source_debug", System.currentTimeMillis()))
                 try {
                     require(Debug.callback == null) { "Another native debugger is active; finish it first" }
                     Debug.callback = callback
@@ -980,6 +1032,7 @@ object McpServer {
                         if (Debug.callback === callback) Debug.cancelDebug(true)
                     }
                 } finally {
+                    debugSession.set(null)
                     debugRunLock.unlock()
                 }
             } finally {
@@ -1050,7 +1103,18 @@ object McpServer {
             }
         }
         try {
-            check(debugRunLock.tryLock()) { "Another MCP debugger is active; finish it first" }
+            if (!debugRunLock.tryLock()) {
+                return toolResult(
+                    ok = false,
+                    upstreamEndpoint = "native://bookSourceDebug",
+                    normalizedData = null,
+                    warnings = listOf(
+                        "Another MCP debugger is active; finish it first",
+                        "retry_after_seconds=$DEBUG_RETRY_AFTER_SECONDS"
+                    )
+                )
+            }
+            debugSession.set(DebugSessionInfo("book_source_debug", System.currentTimeMillis()))
             try {
                 require(Debug.callback == null) { "Another native debugger is active; finish it first" }
                 Debug.callback = callback
@@ -1061,6 +1125,7 @@ object McpServer {
                     if (Debug.callback === callback) Debug.cancelDebug(true)
                 }
             } finally {
+                debugSession.set(null)
                 debugRunLock.unlock()
             }
         } finally {
@@ -1487,6 +1552,103 @@ object McpServer {
             third?.localizedMessage,
             third?.stackTraceToString()
         ).filterNotNull().any { it.contains(keyword, ignoreCase = true) }
+    }
+
+    // ------------------------------------------------------------------
+    // 开发调试模块：Toast 事件窗口（数据源 = DebugEventCenter 的 TOAST 分类）
+    // ------------------------------------------------------------------
+
+    private fun listToastLogs(arguments: JsonObject): Map<String, Any?> {
+        val offset = (arguments.asIntOrNull("offset") ?: 0).coerceAtLeast(0)
+        val limit = (arguments.asIntOrNull("limit") ?: DEFAULT_TOAST_LOG_LIMIT)
+            .coerceIn(1, MAX_TOAST_LOG_LIMIT)
+        val keyword = arguments.asStringOrNull("keyword")?.trim()?.takeIf { it.isNotEmpty() }
+        val afterId = arguments.asStringOrNull("after_id")?.trim()?.takeIf { it.isNotEmpty() }
+        val allLogs = DebugEventCenter.getLogsByCategory(DebugCategory.TOAST)
+        // 窗口按最新在前排列；after_id 表示「只返回比这条更新的事件」
+        val afterSlice = if (afterId != null) {
+            val idx = allLogs.indexOfFirst { it.id == afterId }
+            if (idx >= 0) allLogs.take(idx) else allLogs
+        } else {
+            allLogs
+        }
+        val filtered = afterSlice.filter { event ->
+            keyword == null || event.matchesToastLogKeyword(keyword)
+        }
+        val page = filtered.drop(offset).take(limit).map { it.toToastLogSummary() }
+        return toolResult(
+            ok = true,
+            upstreamEndpoint = "native://toastLog/list",
+            normalizedData = mapOf(
+                "toasts" to page,
+                "offset" to offset,
+                "limit" to limit,
+                "total" to allLogs.size,
+                "filtered_total" to filtered.size,
+                "has_more" to (offset + page.size < filtered.size),
+                "max_log_size" to DebugEventCenter.MAX_EVENTS
+            )
+        )
+    }
+
+    private fun DebugEvent.matchesToastLogKeyword(keyword: String): Boolean {
+        return sequenceOf(
+            message,
+            detail,
+            tags[ToastContext.KEY_ACTIVITY],
+            tags[ToastContext.KEY_SOURCE_NAME],
+            tags[ToastContext.KEY_RULE_TYPE]
+        ).filterNotNull().any { it.contains(keyword, ignoreCase = true) }
+    }
+
+    private fun DebugEvent.toToastLogSummary(): Map<String, Any?> {
+        return mapOf(
+            "id" to id,
+            "time" to time,
+            "time_text" to formatNetworkLogTime(time),
+            "text" to detail,
+            "activity" to tags[ToastContext.KEY_ACTIVITY],
+            "source_name" to tags[ToastContext.KEY_SOURCE_NAME],
+            "rule_type" to tags[ToastContext.KEY_RULE_TYPE],
+            "rule_line" to tags[ToastContext.KEY_RULE_LINE],
+            "silent" to (tags[SILENT_TOAST_TAG] == "true")
+        )
+    }
+
+    private fun clearToastLogs(): Map<String, Any?> {
+        val before = DebugEventCenter.getLogsByCategory(DebugCategory.TOAST).size
+        DebugEventCenter.clearCategory(DebugCategory.TOAST)
+        return toolResult(
+            ok = true,
+            upstreamEndpoint = "native://toastLog/clear",
+            normalizedData = mapOf(
+                "cleared" to before,
+                "remaining" to DebugEventCenter.getLogsByCategory(DebugCategory.TOAST).size
+            )
+        )
+    }
+
+    // ------------------------------------------------------------------
+    // 开发调试模块：调试会话状态（C06 单调试锁的接口自描述）
+    // ------------------------------------------------------------------
+
+    private fun getDebugSessionStatus(): Map<String, Any?> {
+        val session = debugSession.get()
+        val locked = debugRunLock.isLocked
+        return toolResult(
+            ok = true,
+            upstreamEndpoint = "native://debugSessionStatus",
+            normalizedData = mapOf(
+                "locked" to locked,
+                "native_debugger_active" to (Debug.callback != null),
+                "current_type" to session?.type,
+                "started_at" to session?.startMillis,
+                "elapsed_seconds" to session?.let {
+                    (System.currentTimeMillis() - it.startMillis) / 1000
+                },
+                "retry_after_seconds" to if (locked) DEBUG_RETRY_AFTER_SECONDS else null
+            )
+        )
     }
 
     private fun String.limitMcpText(maxChars: Int): String {

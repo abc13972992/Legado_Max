@@ -1,7 +1,7 @@
 # MCP 接口手册
 
 > 适用范围：本分支原生 MCP 服务（`web/mcp/`）。工具清单由代码自动核对（`McpToolCatalogTest`），本文与代码不一致时**以代码为准**，`tools/list` 是唯一权威来源。
-> 更新时间：2026-12-22 · 共 115 个工具 · 协议版本 `2025-06-18`
+> 更新时间：2026-12-27 · 共 129 个工具 · 协议版本 `2025-06-18`
 
 ## 服务与协议
 
@@ -166,7 +166,7 @@
 | `settings_txt_toc_rule_set_enabled` | 按 id 启用或停用 TXT 目录规则。 |
 | `settings_txt_toc_rule_upsert` | 新建或更新一条 TXT 目录规则。 |
 
-## 开发调试（6 个工具）
+## 开发调试（9 个工具）
 
 | 工具 | 说明 |
 | --- | --- |
@@ -176,12 +176,40 @@
 | `network_log_clear` | 复现问题前清空内存中的网络请求窗口。 |
 | `network_log_get` | 按 id 读取一条运行时网络请求详情。 |
 | `network_log_list` | 以精简摘要列出最近的运行时网络请求；本构建不记录响应体。 |
+| `toast_log_list` | 列出最近的 Toast 事件（`DebugEventCenter.TOAST`，含静默探针记录）；支持 `offset`/`limit`/`keyword`/`after_id` 过滤，默认 20 条、上限 100。 |
+| `toast_log_clear` | 清空内存中的 Toast 事件窗口。 |
+| `debug_session_status` | 查询当前 MCP 调试锁占用状态：空闲返回 `active=false`；被占返回 `active=true`、工具名、开始时间与 `retry_after_seconds=35`。 |
+
+## 交互调试（5 个工具）
+
+阅读页登录/购买与书源登录的隐式静默观测。全程不启动 Activity、不弹对话框、不打开 WebView 登录页；探针提示只进 Toast 日志（`silent=true`），不在界面显示。
+
+| 工具 | 说明 |
+| --- | --- |
+| `reader_login_pay_state_get` | 当前阅读页只读快照：书籍/章节、章节已购标记（`chapter_is_pay` 是已购标记，是否需要购买由站点正文流程决定）、payAction/loginCheckJs 是否存在、登录界面形态、前台 Activity 与最近相关 Toast/App 错误。 |
+| `source_login_ui_inspect` | 只读检查一个源的登录配置：登录界面形态（v2 对话框/v1 对话框/WebView）、loginCheckJs 是否存在；v2 源返回脱敏后的 RowUi 控件清单（password 行的 value/default 不回传明文）。不打开对话框、不执行 loginAction。 |
+| `source_login_check` | 用真实搜索响应运行源的 loginCheckJs（与抓取流程一致），返回 `needs_login`；不修改凭据与 Cookie。 |
+| `source_login_probe` | 静默登录会话探针：按 SourceLoginActivity 同样的分流返回界面形态与脱敏 RowUi；可选 `include_action_result=true` 静默求值一次 loginAction。返回 `silent=true`、`ui_action=none`。 |
+| `reader_pay_probe` | 锁定当前阅读页的静默购买探针。`dry_run=true`（默认）只做静态预检（isPay/payAction 形态与注入变量清单）；`dry_run=false` 会以无界面宿主真实执行 payAction 并产生真实网络请求，返回 `abs_url`/`true`/`error` 分类——不弹确认框、不打开支付 WebView、不清缓存刷新目录、不绕过站内付费；购买确认仍需在手机上完成。执行期间占用 MCP 调试锁，冲突时返回 `retry_after_seconds=35`。 |
+
+## 定时任务（6 个工具）
+
+定时任务规则的正规增删改查，底层走 AutoTask 的 Room DAO。**明确不提供立即执行工具**：禁止经 MCP 触发任务马上运行，避免绕过单次任务 90s 预算与任务间恢复窗口；保存后只刷新调度。
+
+| 工具 | 说明 |
+| --- | --- |
+| `auto_task_list` | 列出定时任务规则的精简字段（id/name/enable/cron/comment/has_script/lastRunAt），支持分页。 |
+| `auto_task_get` | 按 id 读取一条规则；超过 32K 字符的字符串字段（典型是 script/jsLib）不内联，用 `field` + `offset`/`max_chars` 分页拉取，`sha256` + `total_chars` 校验完整性。 |
+| `auto_task_upsert` | 创建或更新一条规则。cron 与 script 不得为空；script 保存前剥掉 `@js:`/`<js>` 外壳。只保存并刷新调度，不执行。 |
+| `auto_task_set_enabled` | 按 id 批量启用/停用规则并刷新调度。 |
+| `auto_task_delete` | 按 id 批量删除规则并刷新调度。 |
+| `auto_task_status_get` | 读取一条规则最近一次运行状态：lastRunAt/lastResult/lastError/lastLog（截断）。 |
 
 ## 语义约定（重要）
 
 - 分页统一 `offset`/`limit`（1..200），返回 `total`/`has_more`/`next_offset`；章节类工具另有 `start`/`end` 的逻辑区间与续读游标。
 - 带超时的工具（发现/订阅抓取、调试）用 `timeout_seconds`（1..120，默认 30）。
-- 调试类工具（`book_source_debug`/`rss_source_debug`）与 App 内调试页互斥，同一时间只允许一个调试器。
+- 调试类工具（`book_source_debug`/`rss_source_debug`）与 App 内调试页互斥，同一时间只允许一个调试器；`reader_pay_probe` 的 `dry_run=false` 也占用同一把 MCP 调试锁，冲突时返回 ok=false 与 `retry_after_seconds=35`，可用 `debug_session_status` 查询占用状态。
 - 读工具不产生副作用：不会标记已读、不加书架、不写回标签配置。
 - 标签语义：改名全局生效；删除按分组（`group_id=-1` 对每个分组各执行一次）；新增只进分组配置；写书籍标签会注册进所属用户分组。
 - 音视频书籍的章节缓存以完整离线媒体为单位（`*_complete` 标记），与文本书的逐章缓存不同。

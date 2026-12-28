@@ -35,7 +35,10 @@ class McpToolCatalogTest {
         "network_log_clear",
         "debug_log_list",
         "debug_log_get",
-        "debug_log_clear"
+        "debug_log_clear",
+        "toast_log_list",
+        "toast_log_clear",
+        "debug_session_status"
     )
 
     /** 所有已注册工具：协议层 + 各模块 `tools()`（与 [McpServer.moduleToolProviders] 同一份清单）。 */
@@ -45,7 +48,9 @@ class McpToolCatalogTest {
         SettingsMcpTools.tools().mapNotNull { it["name"] as? String }.toSet() +
         (RssSourceMcpTools.tools() + RssContentMcpTools.tools())
             .mapNotNull { it["name"] as? String }.toSet() +
-        ExploreMcpTools.tools().mapNotNull { it["name"] as? String }.toSet()
+        ExploreMcpTools.tools().mapNotNull { it["name"] as? String }.toSet() +
+        InteractionDebugMcpTools.tools().mapNotNull { it["name"] as? String }.toSet() +
+        AutoTaskMcpTools.tools().mapNotNull { it["name"] as? String }.toSet()
 
     @Test
     fun everyRegisteredToolBelongsToExactlyOneModule() {
@@ -74,7 +79,9 @@ class McpToolCatalogTest {
                 McpToolCatalog.RSS,
                 McpToolCatalog.BOOKSHELF,
                 McpToolCatalog.SETTINGS,
-                McpToolCatalog.DEVELOPER
+                McpToolCatalog.DEVELOPER,
+                McpToolCatalog.INTERACTION_DEBUG,
+                McpToolCatalog.AUTO_TASK
             ),
             McpToolCatalog.modules.map { it.id }.toSet()
         )

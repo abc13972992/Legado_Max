@@ -208,6 +208,28 @@ fun Context.toastOnUi(message: CharSequence?, context: ToastContext, duration: I
     }
 }
 
+/**
+ * 静默记录一条 Toast 事件：只写入 DebugEventCenter.TOAST，不在任何界面显示。
+ * 供 MCP 交互调试探针（interaction_debug）回传执行结果使用，
+ * 避免调试动作打扰正在阅读的前台。
+ */
+@OptIn(DelicateCoroutinesApi::class)
+fun recordSilentToast(message: CharSequence?, context: ToastContext = ToastContext()) {
+    if (message.isNullOrBlank()) return
+    GlobalScope.launch(Dispatchers.Default) {
+        DebugEventCenter.emit(
+            DebugEvent(
+                level = DebugLevel.INFO,
+                category = DebugCategory.TOAST,
+                message = "[静默] $message",
+                detail = message.toString(),
+                sourceName = context.sourceName,
+                tags = context.toTagsMap() + mapOf("silent" to "true")
+            )
+        )
+    }
+}
+
 fun Context.longToastOnUi(message: CharSequence?, context: ToastContext) {
     toastOnUi(message, context, Toast.LENGTH_LONG)
 }

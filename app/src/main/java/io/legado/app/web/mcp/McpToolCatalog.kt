@@ -39,6 +39,8 @@ object McpToolCatalog {
     const val BOOKSHELF = "bookshelf"
     const val SETTINGS = "settings"
     const val DEVELOPER = "developer"
+    const val INTERACTION_DEBUG = "interaction_debug"
+    const val AUTO_TASK = "auto_task"
 
     val modules: List<McpToolModule> = listOf(
         McpToolModule(
@@ -194,7 +196,33 @@ object McpToolCatalog {
                 "network_log_clear",
                 "debug_log_list",
                 "debug_log_get",
-                "debug_log_clear"
+                "debug_log_clear",
+                "toast_log_list",
+                "toast_log_clear",
+                "debug_session_status"
+            )
+        ),
+        McpToolModule(
+            id = INTERACTION_DEBUG,
+            titleRes = R.string.mcp_module_interaction_debug,
+            toolNames = setOf(
+                "reader_login_pay_state_get",
+                "source_login_ui_inspect",
+                "source_login_check",
+                "source_login_probe",
+                "reader_pay_probe"
+            )
+        ),
+        McpToolModule(
+            id = AUTO_TASK,
+            titleRes = R.string.mcp_module_auto_task,
+            toolNames = setOf(
+                "auto_task_list",
+                "auto_task_get",
+                "auto_task_upsert",
+                "auto_task_set_enabled",
+                "auto_task_delete",
+                "auto_task_status_get"
             )
         )
     )
