@@ -110,8 +110,10 @@ class InteractionDebugMcpToolsTest {
             InteractionDebugProbe.PayResultKind.OTHER,
             InteractionDebugProbe.classifyPayResult(null)
         )
+        // isTrue() 把任意非 false/no/not/0/null 的字符串都当真，payAction 的第二分支同样如此，
+        // 所以 "not-a-url" 会走 TRUE 分支（刷新目录），与 payAction 行为保持镜像。
         assertEquals(
-            InteractionDebugProbe.PayResultKind.OTHER,
+            InteractionDebugProbe.PayResultKind.TRUE,
             InteractionDebugProbe.classifyPayResult("not-a-url")
         )
         assertEquals("abs_url", InteractionDebugProbe.payResultKindName(InteractionDebugProbe.PayResultKind.ABS_URL))

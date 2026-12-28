@@ -20,8 +20,9 @@ internal object McpModuleSupport {
         )
 
     val paging = mapOf("offset" to field("integer", "Local result offset, default 0"),
-        "limit" to field("integer", "Local result limit, 1..200, default 50"))
-    val timeout = mapOf("timeout_seconds" to field("integer", "Timeout, 1..120 seconds, default 30"))
+        "limit" to (field("integer", "Local result limit, 1..200, default 50") + mapOf("minimum" to 1, "maximum" to 200)))
+    val timeout = mapOf("timeout_seconds" to (field("integer", "Timeout, 1..120 seconds, default 30") +
+        mapOf("minimum" to 1, "maximum" to 120)))
     val urls = mapOf("urls" to mapOf("type" to "array", "minItems" to 1, "maxItems" to 200,
         "items" to field("string", "Exact source identifier")))
 
@@ -31,7 +32,8 @@ internal object McpModuleSupport {
         require(args.keySet().all { it in properties }) { "Unknown argument for $name" }
         (schema["required"] as List<*>).forEach { require(args.has(it as String)) { "$it is required" } }
         args.entrySet().forEach { (key, value) ->
-            val type = (properties[key] as Map<*, *>)["type"]
+            val prop = properties[key] as Map<*, *>
+            val type = prop["type"]
             val valid = when (type) {
                 "object" -> value.isJsonObject
                 "array" -> value.isJsonArray
@@ -41,7 +43,23 @@ internal object McpModuleSupport {
                     runCatching { value.asBigDecimal.intValueExact() }.isSuccess
                 else -> false
             }
-            require(valid) { "$key must be $type" }
+            val article = if (type == "object" || type == "array" || type == "integer") "an" else "a"
+            require(valid) { "$key must be $article $type" }
+            if (type == "integer" && value.isJsonPrimitive) {
+                val number = runCatching { value.asBigDecimal.intValueExact() }.getOrNull()
+                if (number != null) {
+                    val min = (prop["minimum"] as? Number)?.toInt()
+                    val max = (prop["maximum"] as? Number)?.toInt()
+                    val inRange = (min == null || number >= min!!) && (max == null || number <= max!!)
+                    require(inRange) {
+                        when {
+                            min != null && max != null -> "$key must be in $min..$max"
+                            min != null -> "$key must be >= $min"
+                            else -> "$key must be <= $max"
+                        }
+                    }
+                }
+            }
         }
         if (args.has("offset")) args.int("offset", 0)
         if (args.has("limit")) args.int("limit", 50, 1, 200)

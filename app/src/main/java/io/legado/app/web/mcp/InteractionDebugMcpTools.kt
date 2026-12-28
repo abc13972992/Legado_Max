@@ -43,7 +43,10 @@ import kotlinx.coroutines.withTimeout
 object InteractionDebugMcpTools {
 
     private val timeoutField =
-        mapOf("type" to "integer", "description" to "Timeout, 1..45 seconds, default 40")
+        mapOf(
+            "type" to "integer", "minimum" to 1, "maximum" to 45,
+            "description" to "Timeout, 1..45 seconds, default 40"
+        )
 
     private val toolNames = setOf(
         "reader_login_pay_state_get",
