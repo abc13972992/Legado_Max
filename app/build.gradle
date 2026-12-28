@@ -183,9 +183,10 @@ android {
 
             applicationIdSuffix = '.debug'
             versionNameSuffix = 'debug'
-            // minifyEnabled true
-            // shrinkResources = true
-            // proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro', 'cronet-proguard-rules.pro'
+            // 2026-12-29: 为 test 分支云端构建启用代码压缩与资源精简，产出小体积可安装包
+            minifyEnabled = true
+            shrinkResources = true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro', 'cronet-proguard-rules.pro'
         }
     }
     // ABI 分拆仅用于 Release 发布产物；Debug 本地构建保持单一 universal 包，

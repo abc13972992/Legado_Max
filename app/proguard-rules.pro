@@ -236,3 +236,6 @@ cn.hutool.core.util.**{*;}
     public <init>(android.content.Context, android.util.AttributeSet);
     public <init>(android.content.Context, android.util.AttributeSet, int);
 }
+
+# 2026-12-29: 保护 MCP 新功能模块（工具经名称分发，防止混淆影响功能）
+-keep class io.legado.app.web.mcp.** {*;}
