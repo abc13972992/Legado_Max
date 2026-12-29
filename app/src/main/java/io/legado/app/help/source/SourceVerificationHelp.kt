@@ -20,6 +20,11 @@ object SourceVerificationHelp {
 
     private val waitTime = 1.minutes.inWholeNanoseconds
 
+    /**
+     * 等待验证结果的总超时上限，超时后抛出异常结束等待，避免线程无限挂起
+     */
+    private val maxWaitTime = 10.minutes.inWholeNanoseconds
+
     private fun getVerificationResultKey(source: BaseSource) =
         getVerificationResultKey(source.getKey())
 
@@ -58,12 +63,18 @@ object SourceVerificationHelp {
         }
 
         var waitUserInput = false
+        var waitedNanos = 0L
         while (getResult(source.getKey()) == null) {
             if (!waitUserInput && html == null) {
                 AppLog.putDebug("等待返回验证结果...")
                 waitUserInput = true
             }
             LockSupport.parkNanos(this, waitTime)
+            waitedNanos += waitTime
+            if (waitedNanos >= maxWaitTime) {
+                clearResult(source.getKey())
+                throw NoStackTraceException("等待验证结果超时（超过10分钟）")
+            }
         }
         val result = getResult(source.getKey()) ?: throw NoStackTraceException("验证结果为空")
         clearResult(source.getKey())

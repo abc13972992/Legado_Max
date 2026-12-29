@@ -163,6 +163,9 @@ class WebViewModel(application: Application) : BaseViewModel(application) {
                 SourceVerificationHelp.setResult(sourceOrigin, html ?: "", baseUrl)
             }.onSuccess {
                 success.invoke()
+            }.onError {
+                // 重抓失败时也要唤醒等待验证结果的线程，避免其无限挂起
+                SourceVerificationHelp.checkResult(sourceOrigin)
             }
         } else {
             webView.evaluateJavascript("document.documentElement.outerHTML") {
