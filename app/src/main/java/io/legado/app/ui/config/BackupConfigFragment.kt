@@ -494,7 +494,7 @@ class BackupConfigFragment : PreferenceFragment(),
         if (names.isNotEmpty()) {
             currentCoroutineContext().ensureActive()
             withContext(Main) {
-                val dialog = context.alert {
+                val dialog = alert {
                     setTitle(context.getString(R.string.select_restore_file))
                     items(names) { _, _, index ->
                         if (index in 0 until names.size) {
@@ -520,7 +520,7 @@ class BackupConfigFragment : PreferenceFragment(),
      * 云端备份文件操作：长按备份文件名弹出重命名/删除
      */
     private fun showBackupFileActions(context: Context, name: String) {
-        context.alert {
+        alert {
             setTitle(name)
             val actions = listOf(
                 getString(R.string.webdav_backup_rename),
@@ -537,7 +537,7 @@ class BackupConfigFragment : PreferenceFragment(),
     }
 
     private fun confirmDeleteBackup(context: Context, name: String) {
-        context.alert {
+        alert {
             setTitle(R.string.delete)
             setMessage(getString(R.string.webdav_backup_delete_confirm, name))
             okButton {
