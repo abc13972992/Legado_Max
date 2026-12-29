@@ -1,28 +1,12 @@
 # 更新日志
 
-### cronet版本: 143.0.7499.203
+**2026/12/29**
 
-### minSdk 23 | compileSdk 37 | targetSdk 37
-
-### Kotlin版本: 2.3.10 | HtmlUnit Rhino(core-js)版本: 5.3.0-legado.4 | Compose BOM版本: 2026.08.00 | Compose UI 版本: 1.12.x | Material3 版本: 1.4.x | okhttp版本: 5.3.2
-
-### 项目继承历史
-
-##### 原版
-
-- [Github](https://github.com/gedoor/legado)
-
-##### Sigma版
-
-- [Github](https://github.com/Luoyacheng/legado)
-- [Gitee](https://gitee.com/lyc486/legado/releases)
-- [详细日志](https://gitee.com/lyc486/legado/commits/main)
-
-##### Max版
-
-- [Github主干youfengknight](https://github.com/youfengknight/Legado_Max)
-- [Github分支GEd520](https://github.com/GEd520/legados)
-- [Github分支Suml-1](https://github.com/Suml-1/Legado_Max)
+- feat(备份): WebDAV 备份管理支持长按删除与重命名云端备份文件——在备份管理页长按云端备份文件名即可重命名（自动清理非法字符）或删除（二次确认），操作后列表自动刷新，清理和整理备份不再需要打开网盘网页端
+- fix(阅读): 退出阅读时只要书在书架即自动同步阅读进度，不再区分调试版与正式版；多本书批量拉取进度时逐本检查、跳过不合格的继续同步，第一本不符合条件不再中断整批
+- feat(MCP): 内置 MCP 工具从 115 个扩展到 129 个，新增「交互调试」「自动任务」两个模块；模块名称改为中文显示
+- build: 云端构建切换为正式版（AppMaxRelease）安装包，开启代码压缩与资源精简，体积从 71.5MB 降至约 23MB
+- docs: 更新日志调整为本次版本改动优先展示
 
 **2026/12/24**
 
@@ -1717,3 +1701,30 @@
 - [2023年日志](https://github.com/gedoor/legado/blob/record2023/app/src/main/assets/updateLog.md)　
 - [2022年日志](https://github.com/gedoor/legado/blob/record2022/app/src/main/assets/updateLog.md)　
 - [2021年日志](https://github.com/gedoor/legado/blob/record2021/app/src/main/assets/updateLog.md)　
+
+---
+
+### cronet版本: 143.0.7499.203
+
+### minSdk 23 | compileSdk 37 | targetSdk 37
+
+### Kotlin版本: 2.3.10 | HtmlUnit Rhino(core-js)版本: 5.3.0-legado.4 | Compose BOM版本: 2026.08.00 | Compose UI 版本: 1.12.x | Material3 版本: 1.4.x | okhttp版本: 5.3.2
+
+### 项目继承历史
+
+##### 原版
+
+- [Github](https://github.com/gedoor/legado)
+
+##### Sigma版
+
+- [Github](https://github.com/Luoyacheng/legado)
+- [Gitee](https://gitee.com/lyc486/legado/releases)
+- [详细日志](https://gitee.com/lyc486/legado/commits/main)
+
+##### Max版
+
+- [Github主干youfengknight](https://github.com/youfengknight/Legado_Max)
+- [Github分支GEd520](https://github.com/GEd520/legados)
+- [Github分支Suml-1](https://github.com/Suml-1/Legado_Max)
+
