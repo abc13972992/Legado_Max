@@ -204,8 +204,27 @@ object AutoTaskMcpTools {
         )
     }
 
+    /**
+     * 解析 auto_task 工具的 ids 入参（1..200 个非空且不重复的任务 ID）。
+     * 与书源类工具的 identifiers()（读 urls 字段）区分开，避免参数名不匹配。
+     */
+    internal fun parseIds(arguments: JsonObject): List<String> {
+        val value = arguments.get("ids")
+        require(value?.isJsonArray == true && value.asJsonArray.size() in 1..200) {
+            "ids must contain 1..200 identifiers"
+        }
+        val values = value.asJsonArray.map {
+            require(it.isJsonPrimitive && it.asJsonPrimitive.isString && it.asString.isNotBlank()) {
+                "Invalid task identifier"
+            }
+            it.asString
+        }
+        require(values.distinct().size == values.size) { "Duplicate task identifiers" }
+        return values
+    }
+
     private fun setEnabled(arguments: JsonObject): Map<String, Any?> {
-        val ids = McpModuleSupport.run { arguments.identifiers() }
+        val ids = parseIds(arguments)
         val enabled = McpModuleSupport.run { arguments.bool("enabled") } ?: true
         val updated = mutableListOf<String>()
         val missing = mutableListOf<String>()
@@ -227,7 +246,7 @@ object AutoTaskMcpTools {
     }
 
     private fun deleteRules(arguments: JsonObject): Map<String, Any?> {
-        val ids = McpModuleSupport.run { arguments.identifiers() }
+        val ids = parseIds(arguments)
         AutoTask.delete(*ids.toTypedArray())
         return McpModuleSupport.result(
             "auto_task_delete",

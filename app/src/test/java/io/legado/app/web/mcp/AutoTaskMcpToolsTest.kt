@@ -107,4 +107,59 @@ class AutoTaskMcpToolsTest {
         )
         assertEquals("java.hello()", rule.script)
     }
+
+    // ------------------------------------------------------------------
+    // parseIds：auto_task_delete / auto_task_set_enabled 的 ids 入参解析
+    // ------------------------------------------------------------------
+
+    @Test
+    fun `parseIds reads the ids field`() {
+        val ids = AutoTaskMcpTools.parseIds(
+            JsonParser.parseString("""{"ids":["a","b"]}""").asJsonObject
+        )
+        assertEquals(listOf("a", "b"), ids)
+    }
+
+    @Test
+    fun `parseIds rejects a missing or non-array ids field`() {
+        listOf(
+            """{}""",
+            """{"ids":"a"}""",
+            """{"urls":["a"]}""",
+        ).forEach { json ->
+            try {
+                AutoTaskMcpTools.parseIds(JsonParser.parseString(json).asJsonObject)
+                throw AssertionError("expected ids rejection for $json")
+            } catch (expected: IllegalArgumentException) {
+                assertTrue(expected.message!!.contains("ids"))
+            }
+        }
+    }
+
+    @Test
+    fun `parseIds rejects blank and duplicate identifiers`() {
+        listOf(
+            """{"ids":["a",""]}""",
+            """{"ids":["a","a"]}""",
+        ).forEach { json ->
+            try {
+                AutoTaskMcpTools.parseIds(JsonParser.parseString(json).asJsonObject)
+                throw AssertionError("expected rejection for $json")
+            } catch (expected: IllegalArgumentException) {
+                assertTrue(expected.message!!.isNotBlank())
+            }
+        }
+    }
+
+    @Test
+    fun `delete and set_enabled validate ids without urls error`() {
+        // 修复前：按 schema 传 ids 会在解析阶段报 "urls must contain 1..200 identifiers"。
+        // 修复后：schema 校验与 ids 解析都通过；AutoTask 的 Room 依赖留给真机冒烟。
+        listOf("auto_task_delete", "auto_task_set_enabled").forEach { name ->
+            val json = if (name == "auto_task_set_enabled") """{"ids":["x"],"enabled":false}""" else """{"ids":["x"]}"""
+            val args = JsonParser.parseString(json).asJsonObject
+            McpModuleSupport.validate(name, args, AutoTaskMcpTools.tools())
+            assertEquals(listOf("x"), AutoTaskMcpTools.parseIds(args))
+        }
+    }
 }
