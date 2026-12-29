@@ -8,6 +8,7 @@ import android.view.Menu
 import android.view.MenuInflater
 import android.view.MenuItem
 import android.view.View
+import android.widget.EditText
 import androidx.core.view.MenuProvider
 import androidx.fragment.app.activityViewModels
 import androidx.lifecycle.lifecycleScope
@@ -29,7 +30,6 @@ import io.legado.app.help.storage.BookCacheSelectorConfig
 import io.legado.app.help.storage.ImportOldData
 import io.legado.app.help.storage.Restore
 import io.legado.app.lib.dialogs.alert
-import io.legado.app.lib.dialogs.selector
 import io.legado.app.lib.permission.Permissions
 import io.legado.app.lib.permission.PermissionsCompat
 import io.legado.app.lib.prefs.fragment.PreferenceFragment
@@ -50,6 +50,7 @@ import io.legado.app.utils.checkWrite
 import io.legado.app.utils.getPrefString
 import io.legado.app.utils.isContentScheme
 import io.legado.app.utils.launch
+import io.legado.app.utils.normalizeFileName
 import io.legado.app.utils.setEdgeEffectColor
 import io.legado.app.utils.showDialogFragment
 import io.legado.app.utils.showHelp
@@ -493,19 +494,106 @@ class BackupConfigFragment : PreferenceFragment(),
         if (names.isNotEmpty()) {
             currentCoroutineContext().ensureActive()
             withContext(Main) {
-                context.selector(
-                    title = context.getString(R.string.select_restore_file),
-                    items = names
-                ) { _, index ->
-                    if (index in 0 until names.size) {
-                        listView.post {
-                            restoreWebDav(names[index])
+                val dialog = context.alert {
+                    setTitle(context.getString(R.string.select_restore_file))
+                    items(names) { _, _, index ->
+                        if (index in 0 until names.size) {
+                            listView.post {
+                                restoreWebDav(names[index])
+                            }
                         }
                     }
+                }
+                dialog.listView?.setOnItemLongClickListener { _, _, position, _ ->
+                    if (position in names.indices) {
+                        showBackupFileActions(context, names[position])
+                    }
+                    true
                 }
             }
         } else {
             throw NoStackTraceException("Web dav no back up file")
+        }
+    }
+
+    /**
+     * 云端备份文件操作：长按备份文件名弹出重命名/删除
+     */
+    private fun showBackupFileActions(context: Context, name: String) {
+        context.alert {
+            setTitle(name)
+            val actions = listOf(
+                getString(R.string.webdav_backup_rename),
+                getString(R.string.delete)
+            )
+            items(actions) { dialog, _, which ->
+                dialog.dismiss()
+                when (which) {
+                    0 -> showRenameBackupDialog(context, name)
+                    1 -> confirmDeleteBackup(context, name)
+                }
+            }
+        }
+    }
+
+    private fun confirmDeleteBackup(context: Context, name: String) {
+        context.alert {
+            setTitle(R.string.delete)
+            setMessage(getString(R.string.webdav_backup_delete_confirm, name))
+            okButton {
+                Coroutine.async {
+                    AppWebDav.deleteBackup(name)
+                }.onSuccess {
+                    appCtx.toastOnUi(R.string.delete_success)
+                    refreshRestoreDialog()
+                }.onError {
+                    AppLog.put("WebDav删除备份出错\n${it.localizedMessage}", it)
+                    appCtx.toastOnUi(
+                        getString(R.string.webdav_backup_operate_fail, it.localizedMessage)
+                    )
+                }
+            }
+            cancelButton()
+        }
+    }
+
+    private fun showRenameBackupDialog(context: Context, oldName: String) {
+        val input = EditText(context)
+        input.setText(oldName)
+        input.setSelection(input.text.length)
+        context.alert(title = getString(R.string.webdav_backup_rename_title)) {
+            customView { input }
+            okButton {
+                val newName = input.text.toString().trim().normalizeFileName()
+                if (newName.isEmpty() || newName == oldName) {
+                    return@okButton
+                }
+                Coroutine.async {
+                    AppWebDav.renameBackup(oldName, newName)
+                }.onSuccess { success ->
+                    if (success) {
+                        appCtx.toastOnUi(R.string.webdav_backup_rename_success)
+                        refreshRestoreDialog()
+                    } else {
+                        appCtx.toastOnUi(R.string.webdav_backup_operate_fail)
+                    }
+                }.onError {
+                    AppLog.put("WebDav重命名备份出错\n${it.localizedMessage}", it)
+                    appCtx.toastOnUi(
+                        getString(R.string.webdav_backup_operate_fail, it.localizedMessage)
+                    )
+                }
+            }
+            cancelButton()
+        }
+    }
+
+    private fun refreshRestoreDialog() {
+        if (!isAdded) return
+        Coroutine.async {
+            showRestoreDialog(requireContext())
+        }.onError {
+            //刷新列表失败时静默，用户可重新打开恢复对话框
         }
     }
 

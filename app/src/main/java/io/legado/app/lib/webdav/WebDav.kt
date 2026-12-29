@@ -424,6 +424,34 @@ open class WebDav(
     }
 
     /**
+     * 移动/重命名文件/文件夹
+     * @param destPath 目标完整路径，如 /dir/old.txt 改为 /dir/new.txt
+     */
+    suspend fun moveTo(destPath: String): Boolean {
+        val url = httpUrl ?: return false
+        val destUrl = kotlin.runCatching {
+            URL(CustomUrl(destPath).getUrl()).toString()
+                .replace("davs://", "https://")
+                .replace("dav://", "http://")
+                .toHttpUrl()
+                .toString()
+        }.getOrNull() ?: return false
+        //防止报错
+        return kotlin.runCatching {
+            webDavClient.newCallResponse {
+                url(url)
+                method("MOVE", null)
+                header("Destination", destUrl)
+            }.use {
+                checkResult(it)
+            }
+        }.onFailure {
+            currentCoroutineContext().ensureActive()
+            AppLog.put("WebDav移动失败\n${it.localizedMessage}", it)
+        }.isSuccess
+    }
+
+    /**
      * 检测返回结果是否正确
      */
     private fun checkResult(response: Response) {

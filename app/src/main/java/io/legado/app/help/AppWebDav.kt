@@ -236,6 +236,36 @@ object AppWebDav {
     }
 
     /**
+     * 删除云端备份文件
+     *
+     * @param name 备份文件名
+     * @return 是否删除成功
+     * @throws WebDavException WebDav未配置时抛出异常
+     */
+    @Throws(WebDavException::class)
+    suspend fun deleteBackup(name: String): Boolean {
+        val authorization = authorization
+            ?: throw NoStackTraceException("webDav没有配置")
+        return WebDav(rootWebDavUrl + name, authorization).delete()
+    }
+
+    /**
+     * 重命名云端备份文件
+     *
+     * @param oldName 原备份文件名
+     * @param newName 新备份文件名
+     * @return 是否重命名成功
+     * @throws WebDavException WebDav未配置时抛出异常
+     */
+    @Throws(WebDavException::class)
+    suspend fun renameBackup(oldName: String, newName: String): Boolean {
+        val authorization = authorization
+            ?: throw NoStackTraceException("webDav没有配置")
+        return WebDav(rootWebDavUrl + oldName, authorization)
+            .moveTo(rootWebDavUrl + newName)
+    }
+
+    /**
      * 检查WebDav上是否存在指定备份文件
      * 
      * @param backUpName 备份文件名

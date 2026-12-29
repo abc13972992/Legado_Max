@@ -2153,6 +2153,11 @@
     <string name="fvd_webdav_error">WebDavError\n%s\nWill restore from local backup.</string>
     <string name="fvd_jianguoyun_limit">Due to Jianguoyun limit on listing files, some backups may not be displayed, please clean up old backups in time</string>
     <string name="fvd_webdav_restore_error">WebDav restore error\n%s</string>
+    <string name="webdav_backup_rename">Rename</string>
+    <string name="webdav_backup_rename_title">Rename backup</string>
+    <string name="webdav_backup_delete_confirm">Delete this cloud backup?\n%1$s</string>
+    <string name="webdav_backup_rename_success">Renamed</string>
+    <string name="webdav_backup_operate_fail">Operation failed\n%1$s</string>
 
     <!-- Explore Show Column Layout -->
     <string name="switch_layout">Switch Layout</string>

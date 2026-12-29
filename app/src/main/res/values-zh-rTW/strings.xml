@@ -1759,6 +1759,11 @@
     <string name="fvd_webdav_error">WebDavError\n%s\n將從本地備份恢復。</string>
     <string name="fvd_jianguoyun_limit">由於堅果雲限制列出檔案數量，部分備份可能未顯示，請及時清理舊備份</string>
     <string name="fvd_webdav_restore_error">WebDav恢復出錯\n%s</string>
+    <string name="webdav_backup_rename">重新命名</string>
+    <string name="webdav_backup_rename_title">重新命名備份</string>
+    <string name="webdav_backup_delete_confirm">確定刪除該雲端備份？\n%1$s</string>
+    <string name="webdav_backup_rename_success">重新命名成功</string>
+    <string name="webdav_backup_operate_fail">操作失敗\n%1$s</string>
 
     <!-- Explore Show Column Layout -->
     <string name="switch_layout">切換佈局</string>

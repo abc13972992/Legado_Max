@@ -2250,6 +2250,11 @@
     <string name="backup_encrypt_s">僅對上傳到 WebDAV 的備份包使用 AES-GCM 加密，需先設定備份密碼</string>
     <string name="backup_keep_count_t">保留最近備份數</string>
     <string name="fvd_manifest_summary">%1$s · %2$s · %3$d 項</string>
+    <string name="webdav_backup_rename">重新命名</string>
+    <string name="webdav_backup_rename_title">重新命名備份</string>
+    <string name="webdav_backup_delete_confirm">確定刪除該雲端備份？\n%1$s</string>
+    <string name="webdav_backup_rename_success">重新命名成功</string>
+    <string name="webdav_backup_operate_fail">操作失敗\n%1$s</string>
     <string name="edit_js_script">編輯 JS 腳本</string>
     <string name="js_source_new">新增 JS 書源</string>
     <string name="js_source_save_failed">JS 書源儲存失敗：%1$s</string>
