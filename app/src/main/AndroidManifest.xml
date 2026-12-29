@@ -25,6 +25,7 @@
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
 
@@ -757,7 +758,14 @@
             android:foregroundServiceType="dataSync" />
         <service
             android:name=".service.McpService"
-            android:foregroundServiceType="dataSync" />
+            android:foregroundServiceType="specialUse"
+            tools:targetApi="34">
+            <!-- MCP 服务常驻运行，dataSync 类型受 Android 15 每日 6 小时配额限制会崩溃，
+                 改用 specialUse 不受配额约束 -->
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="mcp_server" />
+        </service>
         <service
             android:name=".service.WebTileService"
             android:exported="true"

@@ -21,6 +21,7 @@ import io.legado.app.lib.permission.Permissions
 import io.legado.app.lib.permission.PermissionsCompat
 import io.legado.app.receiver.NetworkChangedListener
 import io.legado.app.ui.mcp.McpFloatingBallWindow
+import io.legado.app.utils.LogUtils
 import io.legado.app.utils.NetworkUtils
 import io.legado.app.utils.postEvent
 import io.legado.app.utils.printOnDebug
@@ -328,6 +329,14 @@ class McpService : BaseService() {
             servicePendingIntent<McpService>(IntentAction.stop),
         )
         val notification = builder.build()
-        startForeground(NotificationId.McpService, notification)
+        try {
+            startForeground(NotificationId.McpService, notification)
+        } catch (e: Exception) {
+            // Android 15+ 对 dataSync 类型前台服务有 24 小时累计 6 小时的配额，
+            // 超限后 startForeground 会抛 ForegroundServiceStartNotAllowedException。
+            // 不能让它从 onCreate 带崩整个进程：记录日志并停掉服务，管理页开关会同步回关闭状态。
+            LogUtils.e(this::class.simpleName.toString(), "MCP 服务进入前台失败: $e")
+            stopSelf()
+        }
     }
 }
