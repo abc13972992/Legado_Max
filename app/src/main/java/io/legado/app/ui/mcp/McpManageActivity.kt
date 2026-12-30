@@ -12,6 +12,7 @@ import io.legado.app.R
 import io.legado.app.base.BaseComposeActivity
 import io.legado.app.constant.EventBus
 import io.legado.app.constant.PreferKey
+import io.legado.app.help.config.AppConfig
 import io.legado.app.lib.permission.PermissionsCompat
 import io.legado.app.service.McpService
 import io.legado.app.ui.widget.dialog.TextDialog
@@ -93,6 +94,10 @@ class McpManageActivity : BaseComposeActivity() {
             McpManageAction.GrantMissingPermissions -> grantMissingPermissions()
 
             McpManageAction.CopyClientConfig -> copyClientConfig()
+
+            is McpManageAction.SetAuthEnabled -> viewModel.setAuthEnabled(action.enabled)
+
+            McpManageAction.CopyToken -> copyToken()
 
             McpManageAction.ShowHelp -> showHelp()
         }
@@ -202,9 +207,21 @@ class McpManageActivity : BaseComposeActivity() {
 
     private fun copyClientConfig() {
         val address = viewModel.uiState.value.addresses.firstOrNull() ?: return
-        val config = """{"mcpServers":{"legado":{"url":"$address"}}}"""
+        // 鉴权开启时配置片段直接带上鉴权头，客户端粘贴即可用，不必手工补 headers
+        val config = if (viewModel.uiState.value.authEnabled) {
+            val token = AppConfig.webServiceToken
+            """{"mcpServers":{"legado":{"url":"$address","headers":{"Authorization":"Bearer $token"}}}}"""
+        } else {
+            """{"mcpServers":{"legado":{"url":"$address"}}}"""
+        }
         clipboardManager.setPrimaryClip(ClipData.newPlainText(null, config))
         toastOnUi(R.string.mcp_copy_config_done)
+    }
+
+    /** 复制完整鉴权令牌：与 Web 服务共用，粘贴给客户端或轮询脚本都可用 */
+    private fun copyToken() {
+        sendToClip(AppConfig.webServiceToken)
+        toastOnUi(R.string.mcp_auth_token_copied)
     }
 
     companion object {

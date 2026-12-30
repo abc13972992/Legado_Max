@@ -92,6 +92,7 @@ fun McpManageScreen(
             item { McpManageServiceCard(state, onAction) }
             item { McpManageKeepAliveCard(state, onAction) }
             item { McpManagePortCard(state, onAction) }
+            item { McpManageAuthCard(state, onAction) }
             item { McpManageModuleCard(state, onAction) }
             item { McpManageClientConfigCard(state, onAction) }
             item { McpManageNoteCard() }
@@ -394,6 +395,59 @@ private fun McpManagePortCard(
             TextButton(onClick = { onAction(McpManageAction.ConfirmPort) }) {
                 Text(stringResource(R.string.ok))
             }
+        }
+    }
+}
+
+/** 接口鉴权区块：开关 + 掩码令牌（点击复制完整令牌）；令牌与 Web 服务共用 */
+@Composable
+private fun McpManageAuthCard(
+    state: McpManageUiState,
+    onAction: (McpManageAction) -> Unit,
+) {
+    McpManageCard {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                McpManageCardTitle(stringResource(R.string.mcp_auth_title))
+                Text(
+                    text = stringResource(R.string.mcp_auth_summary),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Switch(
+                checked = state.authEnabled,
+                onCheckedChange = { onAction(McpManageAction.SetAuthEnabled(it)) },
+            )
+        }
+        // 掩码行只在开关打开时出现；令牌过短（authTokenMasked 为 null）时不展示，避免泄露大半个令牌
+        if (state.authEnabled && state.authTokenMasked != null) {
+            HorizontalDivider(
+                modifier = Modifier.padding(vertical = AppDimens.manageRowSpacing),
+                thickness = AppDimens.dividerThickness,
+            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { onAction(McpManageAction.CopyToken) },
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = state.authTokenMasked,
+                    modifier = Modifier.weight(1f),
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontFamily = FontFamily.Monospace,
+                )
+                Icon(
+                    imageVector = Icons.Default.ContentCopy,
+                    contentDescription = stringResource(R.string.mcp_copy_token),
+                )
+            }
+            Text(
+                text = stringResource(R.string.mcp_auth_token_hint),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 }

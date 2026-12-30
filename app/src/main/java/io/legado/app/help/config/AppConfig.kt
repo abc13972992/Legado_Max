@@ -770,6 +770,18 @@ object AppConfig : SharedPreferences.OnSharedPreferenceChangeListener {
         }
 
     /**
+     * MCP 接口鉴权开关：开启后所有请求需携带与 [webServiceToken] 一致的令牌才放行。
+     *
+     * 令牌刻意与 Web 服务共用一份（计划 C2 的"与反向通道 ?k= 令牌统一"）：
+     * 自动任务轮询脚本无需修改即可继续工作，用户也只需维护一处令牌。
+     */
+    var mcpAuthEnabled: Boolean
+        get() = appCtx.getPrefBoolean(PreferKey.mcpAuthEnabled, false)
+        set(value) {
+            appCtx.putPrefBoolean(PreferKey.mcpAuthEnabled, value)
+        }
+
+    /**
      * MCP 后台保活悬浮球：开启后应用切到后台时由 [io.legado.app.service.McpService]
      * 显示系统悬浮球，并保留前台服务不被任务移除流程停掉。
      *

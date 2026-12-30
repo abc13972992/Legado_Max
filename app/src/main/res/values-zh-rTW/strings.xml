@@ -2394,6 +2394,11 @@
     <string name="mcp_copy_config">複製 MCP 設定</string>
     <string name="mcp_copy_config_done">已複製 MCP 設定</string>
     <string name="mcp_client_config_title">用戶端設定</string>
+    <string name="mcp_auth_title">介面鑑權</string>
+    <string name="mcp_auth_summary">開啟後所有請求需攜帶權杖才放行；權杖與 Web 服務共用，支援 Authorization 標頭、token 標頭或 ?token=/k= 參數三種傳法。</string>
+    <string name="mcp_auth_token_hint">權杖與 Web 服務共用，可在 我的-其他設定-Web服務權杖 中修改。</string>
+    <string name="mcp_auth_token_copied">權杖已複製</string>
+    <string name="mcp_copy_token">複製權杖</string>
     <string name="mcp_local_network_note">僅供開發除錯使用；開啟後區域網路內任何裝置皆可存取；關閉後不再監聽埠，也不會執行前景服務。</string>
     <string name="mcp_module_general">一般</string>
     <string name="mcp_module_book_source">書源</string>

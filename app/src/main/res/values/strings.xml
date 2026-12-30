@@ -2853,6 +2853,11 @@ Night: %5$s / %6$s / %7$s / %8$s</string>
     <string name="mcp_copy_config">Copy MCP config</string>
     <string name="mcp_copy_config_done">MCP config copied</string>
     <string name="mcp_client_config_title">Client config</string>
+    <string name="mcp_auth_title">API authentication</string>
+    <string name="mcp_auth_summary">Require a token for every request. The token is shared with the web service and can be sent via the Authorization header, the token header, or the ?token=/k= query parameter.</string>
+    <string name="mcp_auth_token_hint">Token is shared with the web service. Change it in Settings - Other - Web service token.</string>
+    <string name="mcp_auth_token_copied">Token copied</string>
+    <string name="mcp_copy_token">Copy token</string>
     <string name="mcp_local_network_note">For development and debugging only. Once enabled, any device on the same local network can access it. When disabled, no port is listened on and no foreground service runs.</string>
     <string name="mcp_module_general">General</string>
     <string name="mcp_module_book_source">Book sources</string>

@@ -97,6 +97,17 @@ class McpManageViewModel : ViewModel() {
         _uiState.update { it.copy(keepAlivePermissionDialogVisible = true) }
     }
 
+    /**
+     * 接口鉴权开关。
+     *
+     * 令牌与 Web 服务共用（`AppConfig.webServiceToken`），这里只写开关偏好；
+     * 鉴权在每次请求时现读偏好，无需重启服务。
+     */
+    fun setAuthEnabled(enabled: Boolean) {
+        AppConfig.mcpAuthEnabled = enabled
+        refresh()
+    }
+
     fun dismissPermissionDialog() {
         _uiState.update { it.copy(keepAlivePermissionDialogVisible = false) }
     }
@@ -138,8 +149,18 @@ class McpManageViewModel : ViewModel() {
             keepAlivePermissions = McpKeepAlivePermission.applicable().map {
                 McpManagePermission(it, it.isGranted(), it.required)
             },
+            authEnabled = AppConfig.mcpAuthEnabled,
+            authTokenMasked = maskToken(AppConfig.webServiceToken),
         )
     }
+
+    /** 令牌掩码：长度大于 8 才展示前4+****+后4，过短直接不展示，避免泄露大半个令牌 */
+    private fun maskToken(token: String): String? =
+        if (token.length > 8) {
+            "${token.take(4)}****${token.takeLast(4)}"
+        } else {
+            null
+        }
 
     /**
      * 多网卡时列出全部地址。

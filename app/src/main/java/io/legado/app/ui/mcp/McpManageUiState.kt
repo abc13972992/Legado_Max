@@ -55,6 +55,10 @@ data class McpManageUiState(
     val keepAlivePermissions: List<McpManagePermission> = emptyList(),
     /** 开启开关后弹出的权限清单提醒弹窗 */
     val keepAlivePermissionDialogVisible: Boolean = false,
+    /** 接口鉴权开关（`PreferKey.mcpAuthEnabled`），令牌与 Web 服务共用 */
+    val authEnabled: Boolean = false,
+    /** 掩码后的鉴权令牌（前4+****+后4）；令牌过短时为 null，不展示掩码行 */
+    val authTokenMasked: String? = null,
 ) {
 
     /** 没有地址时复制配置只会得到一条无法使用的 JSON，因此按钮要禁用 */
@@ -111,6 +115,12 @@ sealed interface McpManageAction {
 
     /** 复制 MCP 客户端配置片段 */
     data object CopyClientConfig : McpManageAction
+
+    /** 接口鉴权开关：写 `PreferKey.mcpAuthEnabled`，令牌与 Web 服务共用 */
+    data class SetAuthEnabled(val enabled: Boolean) : McpManageAction
+
+    /** 点击令牌行：复制完整令牌 */
+    data object CopyToken : McpManageAction
 
     /** 后台保活悬浮球开关：先写偏好，缺必需权限时随即弹出权限清单提醒 */
     data class SetKeepAliveBall(val enabled: Boolean) : McpManageAction

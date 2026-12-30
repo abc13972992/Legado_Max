@@ -104,6 +104,7 @@ object PreferKey {
     // MCP 服务（独立于 Web 服务的端口与开关）
     const val mcpService = "mcpService"
     const val mcpPort = "mcpPort"
+    const val mcpAuthEnabled = "mcpAuthEnabled" // MCP 接口鉴权开关，令牌与 Web 服务共用
     const val mcpDisabledToolModules = "mcpDisabledToolModules"
     const val mcpKeepAliveBall = "mcpKeepAliveBall" // MCP 后台保活悬浮球开关
     const val mcpKeepAliveBallPosX = "mcpKeepAliveBallPosX" // 保活悬浮球位置 X（像素）
