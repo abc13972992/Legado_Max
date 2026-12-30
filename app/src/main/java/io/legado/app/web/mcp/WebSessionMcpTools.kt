@@ -16,6 +16,8 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeout
 import splitties.init.appCtx
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -97,7 +99,7 @@ object WebSessionMcpTools {
                 "header_map" to McpModuleSupport.field("object", "Optional request headers for the initial load"),
                 "offset" to McpModuleSupport.field("integer", "Character offset into the rendered HTML, default 0"),
                 "max_chars" to McpModuleSupport.field("integer", "Max characters returned, 1..100000, default 20000"),
-                "timeout_seconds" to McpModuleSupport.timeout["timeout_seconds"]
+                "timeout_seconds" to McpModuleSupport.timeout.getValue("timeout_seconds")
             )
         ),
         McpModuleSupport.tool(
@@ -110,7 +112,7 @@ object WebSessionMcpTools {
                 "session_id" to McpModuleSupport.field("string", "Session id returned by a previous webview_eval call"),
                 "js" to McpModuleSupport.field("string", "JavaScript to evaluate; the JSON-encoded result is returned"),
                 "close" to McpModuleSupport.field("boolean", "Release the session after this call, default false"),
-                "timeout_seconds" to McpModuleSupport.timeout["timeout_seconds"]
+                "timeout_seconds" to McpModuleSupport.timeout.getValue("timeout_seconds")
             )
         ),
         McpModuleSupport.tool(
@@ -122,7 +124,7 @@ object WebSessionMcpTools {
                 "url" to McpModuleSupport.field("string", "Page URL to load"),
                 "source_regex" to McpModuleSupport.field("string", "Regex for resource URLs to sniff (provide source_regex or override_url_regex)"),
                 "override_url_regex" to McpModuleSupport.field("string", "Regex for redirected URLs to intercept"),
-                "timeout_seconds" to McpModuleSupport.timeout["timeout_seconds"]
+                "timeout_seconds" to McpModuleSupport.timeout.getValue("timeout_seconds")
             ),
             "url"
         )
@@ -318,8 +320,8 @@ object WebSessionMcpTools {
                 suspendCancellableCoroutine { block ->
                     mainHandler.post {
                         try {
-                            session.realWebView.evaluateJavascript(js) { result ->
-                                if (!block.isCompleted) block.resume(result ?: "null")
+                            session.pooled.realWebView.evaluateJavascript(js) { result: String ->
+                                if (!block.isCompleted) block.resume(result)
                             }
                         } catch (e: Exception) {
                             if (!block.isCompleted) block.resumeWithException(e)
