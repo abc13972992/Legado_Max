@@ -17,6 +17,7 @@ import io.legado.app.constant.AppConst
 import io.legado.app.constant.AppLog
 import io.legado.app.constant.IntentAction
 import io.legado.app.constant.NotificationId
+import io.legado.app.help.DownloadMirror
 import io.legado.app.utils.IntentType
 import io.legado.app.utils.openFileUri
 import io.legado.app.utils.servicePendingIntent
@@ -51,6 +52,9 @@ class DownloadService : BaseService() {
         fun cancelDownload(id: Long) = DownloadState.cancelDownload(id)
         fun retryDownload(context: Context, id: Long) = DownloadState.retryDownload(context, id)
         fun clearAllTasks() = DownloadState.clear()
+
+        /** 下载任务多少秒无字节进展视为卡住 */
+        private const val STUCK_HINT_MS = 30_000L
 
         /**
          * 清除指定已完成任务：通知 Service 从 downloads 集合移除并取消通知。
@@ -123,8 +127,11 @@ class DownloadService : BaseService() {
             return
         }
         kotlin.runCatching {
+            // GitHub 资产下载自动改走加速镜像，其他下载保持直连
+            val mirrorIndex = if (DownloadMirror.isGithubUrl(url)) 0 else -1
+            val requestUrl = DownloadMirror.resolve(url, mirrorIndex) ?: url
             // 指定下载地址
-            val request = DownloadManager.Request(Uri.parse(url))
+            val request = DownloadManager.Request(Uri.parse(requestUrl))
             // 设置通知
             request.setNotificationVisibility(DownloadManager.Request.VISIBILITY_HIDDEN)
             // 设置下载文件保存的路径和文件名
@@ -132,7 +139,11 @@ class DownloadService : BaseService() {
             // 添加一个下载任务
             val downloadId = downloadManager.enqueue(request)
             val notificationId = NotificationId.Download + downloads.size
-            downloads[downloadId] = DownloadInfo(url, fileName, notificationId)
+            downloads[downloadId] = DownloadInfo(
+                url, fileName, notificationId,
+                requestUrl = requestUrl,
+                mirrorIndex = mirrorIndex
+            )
             DownloadState.addTask(
                 downloadId, url, fileName, notificationId,
                 sourceUrl = sourceUrl ?: "",
@@ -151,6 +162,41 @@ class DownloadService : BaseService() {
             }
             toastOnUi(msg)
             AppLog.put(msg, it)
+        }
+    }
+
+    /**
+     * 下载卡住时切换下一个加速镜像重试：取消旧任务、按原 URL 换镜像重新入队，
+     * 保留原通知 ID 与任务信息，用户侧表现为同一个下载换了条线路。
+     */
+    @Synchronized
+    private fun switchMirror(oldId: Long, info: DownloadInfo, nextIndex: Int) {
+        kotlin.runCatching {
+            downloadManager.remove(oldId)
+            val requestUrl = DownloadMirror.resolve(info.url, nextIndex) ?: info.url
+            val request = DownloadManager.Request(Uri.parse(requestUrl))
+            request.setNotificationVisibility(DownloadManager.Request.VISIBILITY_HIDDEN)
+            request.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, info.fileName)
+            val newId = downloadManager.enqueue(request)
+            downloads.remove(oldId)
+            downloads[newId] = info.copy(
+                requestUrl = requestUrl,
+                mirrorIndex = nextIndex,
+                lastProgressBytes = 0,
+                lastProgressTime = System.currentTimeMillis(),
+                stuckNotified = false
+            )
+            DownloadState.removeTask(oldId)
+            DownloadState.addTask(
+                newId, info.url, info.fileName, info.notificationId,
+                sourceUrl = "",
+                downloadUrl = info.url
+            )
+            AppLog.put(
+                "🔁下载切换加速镜像(${nextIndex + 1}/${DownloadMirror.mirrorCount}): ${info.fileName}"
+            )
+        }.onFailure {
+            AppLog.put("切换下载镜像失败: ${info.fileName}", it)
         }
     }
 
@@ -248,13 +294,41 @@ class DownloadService : BaseService() {
                     val progressPercent = if (max > 0) (progress * 100 / max) else 0
                     DownloadState.updateTask(id, dlStatus, progressPercent, max, progress)
                     downloads[id]?.let { downloadInfo ->
+                        val now = System.currentTimeMillis()
+                        var info = downloadInfo
+                        if (progress > info.lastProgressBytes) {
+                            info = info.copy(
+                                lastProgressBytes = progress,
+                                lastProgressTime = now,
+                                stuckNotified = false
+                            )
+                        } else if (statusInt != DownloadManager.STATUS_RUNNING) {
+                            // 卡住计时只在 RUNNING 状态累积，排队/暂停不误判
+                            info = info.copy(lastProgressTime = now)
+                        }
+                        // RUNNING 但超过阈值无字节进展视为卡住：能换镜像就自动换线，否则提示
+                        val stuck = statusInt == DownloadManager.STATUS_RUNNING &&
+                            now - info.lastProgressTime >= STUCK_HINT_MS
+                        if (stuck) {
+                            val nextIndex = info.mirrorIndex + 1
+                            if (info.mirrorIndex >= 0 && nextIndex < DownloadMirror.mirrorCount) {
+                                switchMirror(id, info, nextIndex)
+                                return@let
+                            }
+                            if (!info.stuckNotified) {
+                                AppLog.put("⏳下载无进展: ${info.fileName} 已 ${STUCK_HINT_MS / 1000} 秒无字节进展")
+                            }
+                            info = info.copy(stuckNotified = true)
+                        }
+                        downloads[id] = info
                         upDownloadNotification(
                             id,
-                            downloadInfo.notificationId,
-                            "${downloadInfo.fileName} $status",
+                            info.notificationId,
+                            "${info.fileName} $status",
                             max,
                             progress,
-                            downloadInfo.startTime
+                            info.startTime,
+                            stuck = stuck
                         )
                     }
                 } while (cursor.moveToNext())
@@ -296,12 +370,13 @@ class DownloadService : BaseService() {
         content: String,
         max: Int,
         progress: Int,
-        startTime: Long
+        startTime: Long,
+        stuck: Boolean = false
     ) {
         val notificationBuilder = NotificationCompat.Builder(this, AppConst.channelIdDownload)
             .setSmallIcon(R.drawable.ic_download)
             .setSubText(getString(R.string.action_download))
-            .setContentTitle(content)
+            .setContentTitle(if (stuck) "$content\n连接缓慢，可取消后重试" else content)
             .setOnlyAlertOnce(true)
             .setContentIntent(
                 servicePendingIntent<DownloadService>(IntentAction.play, downloadId.toInt()) {
@@ -316,8 +391,11 @@ class DownloadService : BaseService() {
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setGroup(groupKey)
             .setWhen(startTime)
-        if (progress < max) {
+        if (max > 0 && progress < max) {
             notificationBuilder.setProgress(max, progress, false)
+        } else if (max <= 0) {
+            // 总大小未知时也显示不确定进度条，避免通知看起来像卡死
+            notificationBuilder.setProgress(0, 0, true)
         }
         notificationManager.notify(notificationId, notificationBuilder.build())
     }
@@ -326,7 +404,12 @@ class DownloadService : BaseService() {
         val url: String,
         val fileName: String,
         val notificationId: Int,
-        val startTime: Long = System.currentTimeMillis()
+        val startTime: Long = System.currentTimeMillis(),
+        val requestUrl: String = url,   // 实际请求 URL（GitHub 资产可能带镜像前缀）
+        val mirrorIndex: Int = -1,      // 当前镜像序号；-1 表示非 GitHub 直连
+        val lastProgressBytes: Int = 0, // 上次轮询的已下载字节
+        val lastProgressTime: Long = System.currentTimeMillis(),
+        val stuckNotified: Boolean = false
     )
 
 }

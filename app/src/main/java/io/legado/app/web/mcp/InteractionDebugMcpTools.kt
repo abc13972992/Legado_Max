@@ -1,5 +1,6 @@
 package io.legado.app.web.mcp
 
+import com.google.gson.Gson
 import com.google.gson.JsonObject
 import io.legado.app.constant.AppLog
 import io.legado.app.constant.BookType
@@ -53,7 +54,8 @@ object InteractionDebugMcpTools {
         "source_login_ui_inspect",
         "source_login_check",
         "source_login_probe",
-        "reader_pay_probe"
+        "reader_pay_probe",
+        "eval_js"
     )
 
     fun tools(): List<Map<String, Any>> = listOf(
@@ -123,6 +125,23 @@ object InteractionDebugMcpTools {
                 "dry_run" to McpModuleSupport.field("boolean", "Default true; false really evaluates payAction"),
                 "timeout_seconds" to timeoutField
             )
+        ),
+        McpModuleSupport.tool(
+            "eval_js",
+            "Evaluate one JavaScript snippet in the real book-source JS environment " +
+                "(Rhino + java bindings from AnalyzeUrl): java/baseUrl/cookie/cache/page/key/book/source/result/infoMap. " +
+                "Returns the evaluated value and the java.log outputs produced during evaluation. " +
+                "The snippet runs once for diagnosis; nothing is saved.",
+            mapOf(
+                "source_url" to McpModuleSupport.field(
+                    "string", "BookSource.bookSourceUrl / RssSource key; provides the JS environment and shared scope"
+                ),
+                "js" to McpModuleSupport.field("string", "JavaScript snippet to evaluate"),
+                "base_url" to McpModuleSupport.field("string", "Optional baseUrl binding, defaults to the source key"),
+                "result" to McpModuleSupport.field("string", "Optional `result` variable value passed into the snippet"),
+                "timeout_seconds" to timeoutField
+            ),
+            "source_url", "js"
         )
     )
 
@@ -136,6 +155,7 @@ object InteractionDebugMcpTools {
                 "source_login_check" -> sourceLoginCheck(arguments)
                 "source_login_probe" -> sourceLoginProbe(arguments)
                 "reader_pay_probe" -> readerPayProbe(arguments)
+                "eval_js" -> evalJs(arguments)
                 else -> null
             }
         } catch (e: Exception) {
@@ -510,5 +530,74 @@ object InteractionDebugMcpTools {
             McpServer.debugSession.set(null)
             McpServer.debugRunLock.unlock()
         }
+    }
+
+    /**
+     * eval_js：在真实书源 JS 环境求值一段脚本。
+     *
+     * 复用 [AnalyzeUrl.evalJS] 的完整 bindings（java/baseUrl/cookie/cache/page/key/book/source/result/infoMap
+     * 与书源 sharedScope），保证诊断脚本看到的环境和抓取时一致。脚本只求值一次、不落库；
+     * java.log 的输出从应用日志窗口按时间窗口捞回来，方便定位脚本内部行为。
+     */
+    private fun evalJs(arguments: JsonObject): Map<String, Any?> {
+        val sourceUrl = McpModuleSupport.run { arguments.string("source_url", required = true) }!!
+        val js = McpModuleSupport.run { arguments.string("js", required = true) }!!
+        val baseUrlArg = McpModuleSupport.run { arguments.string("base_url") }?.takeIf { it.isNotBlank() }
+        val resultArg = McpModuleSupport.run { arguments.string("result") }
+        val source = resolveSource(sourceUrl)
+            ?: return McpModuleSupport.result("eval_js", null, "未找到书源/订阅源，请检查 source_url")
+        val effectiveBaseUrl = baseUrlArg ?: source.getKey()
+        val startTime = System.currentTimeMillis()
+        val outcome = runCatching {
+            McpModuleSupport.timed(arguments) {
+                val analyzeUrl = AnalyzeUrl(
+                    mUrl = effectiveBaseUrl,
+                    baseUrl = source.getKey(),
+                    source = source,
+                    ruleData = RuleData(),
+                    coroutineContext = currentCoroutineContext()
+                )
+                analyzeUrl.evalJS(js, resultArg)
+            }
+        }
+        val javaLogs = DebugEventCenter.getLogsByCategory(DebugCategory.APP)
+            .filter { it.time >= startTime }
+            .takeLast(20)
+            .map { event ->
+                mapOf(
+                    "time_text" to formatEvalLogTime(event.time),
+                    "message" to event.message.lineSequence().firstOrNull()?.take(500).orEmpty()
+                )
+            }
+        return outcome.fold(
+            onSuccess = { value ->
+                McpModuleSupport.result(
+                    "eval_js",
+                    mapOf(
+                        "result" to serializeEvalValue(value),
+                        "result_type" to value?.javaClass?.simpleName,
+                        "java_logs" to javaLogs
+                    )
+                )
+            },
+            onFailure = { e ->
+                McpModuleSupport.result(
+                    "eval_js",
+                    mapOf("result" to null, "java_logs" to javaLogs),
+                    e.localizedMessage ?: e.javaClass.simpleName
+                )
+            }
+        )
+    }
+
+    private fun serializeEvalValue(value: Any?): Any? {
+        if (value == null) return null
+        if (value is String) return value
+        return runCatching { Gson().toJson(value) }.getOrElse { value.toString() }
+    }
+
+    private fun formatEvalLogTime(time: Long): String {
+        return java.text.SimpleDateFormat("HH:mm:ss.SSS", java.util.Locale.getDefault())
+            .format(java.util.Date(time))
     }
 }

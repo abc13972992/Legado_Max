@@ -35,6 +35,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Collections
 import java.util.Date
@@ -457,6 +458,23 @@ object McpServer {
             name = "debug_session_status",
             description = "Report the MCP debug session state: whether the debug lock is held, whether a native debugger is active, the current debug type and elapsed time, and a suggested retry_after_seconds when locked.",
             properties = emptyMap()
+        ),
+        tool(
+            name = "crash_log_list",
+            description = "List crash log files written by CrashHandler (crash-*.log in the app's external cache crash directory, kept for 7 days). Newest first. Read-only.",
+            properties = mapOf(
+                "offset" to mapOf("type" to "number", "default" to 0),
+                "limit" to mapOf("type" to "number", "default" to 20, "maximum" to 100)
+            )
+        ),
+        tool(
+            name = "crash_log_get",
+            description = "Read one crash log file by name from crash_log_list. Large content is paged: use offset/max_chars to read the rest.",
+            properties = mapOf(
+                "name" to stringSchema("Crash log file name from crash_log_list, e.g. crash-2026-01-01-00-00-00-123.log"),
+                "offset" to mapOf("type" to "number", "default" to 0),
+                "max_chars" to mapOf("type" to "number", "default" to 20000, "maximum" to 100000)
+            )
         )
     )
 
@@ -471,6 +489,7 @@ object McpServer {
         "rss" to { RssSourceMcpTools.tools() + RssContentMcpTools.tools() },
         "explore" to ExploreMcpTools::tools,
         "interaction_debug" to InteractionDebugMcpTools::tools,
+        "web_session" to WebSessionMcpTools::tools,
         "auto_task" to AutoTaskMcpTools::tools,
     )
 
@@ -622,6 +641,8 @@ object McpServer {
             "toast_log_list" -> listToastLogs(arguments)
             "toast_log_clear" -> clearToastLogs()
             "debug_session_status" -> getDebugSessionStatus()
+            "crash_log_list" -> listCrashLogs(arguments)
+            "crash_log_get" -> getCrashLog(arguments)
             else -> callModuleTool(name, arguments)
                 ?: throw IllegalArgumentException("Unknown tool: $name")
         }
@@ -1443,6 +1464,74 @@ object McpServer {
 
     private fun formatNetworkLogTime(time: Long): String {
         return SimpleDateFormat("HH:mm:ss.SSS", Locale.getDefault()).format(Date(time))
+    }
+
+    /**
+     * CrashHandler 落盘的 crash-*.log：备份目录依赖 SAF（可能未配置），外部缓存目录的
+     * crash/ 子目录最可靠（保留 7 天自动清理），MCP 只读这一份。
+     */
+    private fun crashLogDir(): File? =
+        appCtx.externalCacheDir?.let { root -> File(root, "crash").takeIf { it.isDirectory } }
+
+    private fun listCrashLogs(arguments: JsonObject): Map<String, Any?> {
+        val offset = (arguments.asIntOrNull("offset") ?: 0).coerceAtLeast(0)
+        val limit = (arguments.asIntOrNull("limit") ?: 20).coerceIn(1, 100)
+        val files = crashLogDir()?.listFiles()
+            ?.filter { it.name.startsWith("crash-") && it.name.endsWith(".log") }
+            ?.sortedByDescending { it.lastModified() }
+            ?: emptyList()
+        val page = files.drop(offset).take(limit).map { file ->
+            mapOf(
+                "name" to file.name,
+                "size_bytes" to file.length(),
+                "last_modified" to file.lastModified(),
+                "last_modified_text" to formatNetworkLogTime(file.lastModified())
+            )
+        }
+        return toolResult(
+            ok = true,
+            upstreamEndpoint = "native://crashLog/list",
+            normalizedData = mapOf(
+                "logs" to page,
+                "offset" to offset,
+                "limit" to limit,
+                "total" to files.size,
+                "has_more" to (offset + page.size < files.size)
+            )
+        )
+    }
+
+    private fun getCrashLog(arguments: JsonObject): Map<String, Any?> {
+        val name = arguments.asStringOrNull("name")?.takeIf { it.isNotBlank() }
+            ?: throw IllegalArgumentException("name is required")
+        // 只允许纯文件名，拒绝路径穿越
+        require(!name.contains('/') && !name.contains('\\') && !name.contains("..")) {
+            "name must be a file name from crash_log_list"
+        }
+        val offset = (arguments.asIntOrNull("offset") ?: 0).coerceAtLeast(0)
+        val maxChars = (arguments.asIntOrNull("max_chars") ?: 20_000).coerceIn(1, 100_000)
+        val file = File(crashLogDir(), name).takeIf { it.isFile }
+            ?: return toolResult(
+                ok = false,
+                upstreamEndpoint = "native://crashLog/get",
+                normalizedData = null,
+                warnings = listOf("未找到崩溃日志 $name，可能已被 7 天自动清理")
+            )
+        val content = file.readText()
+        val window = mcpTextWindow(content, offset, maxChars)
+        return toolResult(
+            ok = true,
+            upstreamEndpoint = "native://crashLog/get",
+            normalizedData = mapOf(
+                "name" to name,
+                "size_bytes" to file.length(),
+                "last_modified" to file.lastModified(),
+                "content" to window["content"],
+                "total_chars" to window["total_chars"],
+                "offset" to window["offset"],
+                "next_offset" to window["next_offset"]
+            )
+        )
     }
 
     // ------------------------------------------------------------------

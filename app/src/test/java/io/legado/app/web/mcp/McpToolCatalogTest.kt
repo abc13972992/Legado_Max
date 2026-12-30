@@ -38,7 +38,9 @@ class McpToolCatalogTest {
         "debug_log_clear",
         "toast_log_list",
         "toast_log_clear",
-        "debug_session_status"
+        "debug_session_status",
+        "crash_log_list",
+        "crash_log_get"
     )
 
     /** 所有已注册工具：协议层 + 各模块 `tools()`（与 [McpServer.moduleToolProviders] 同一份清单）。 */
@@ -50,6 +52,7 @@ class McpToolCatalogTest {
             .mapNotNull { it["name"] as? String }.toSet() +
         ExploreMcpTools.tools().mapNotNull { it["name"] as? String }.toSet() +
         InteractionDebugMcpTools.tools().mapNotNull { it["name"] as? String }.toSet() +
+        WebSessionMcpTools.tools().mapNotNull { it["name"] as? String }.toSet() +
         AutoTaskMcpTools.tools().mapNotNull { it["name"] as? String }.toSet()
 
     @Test
@@ -81,6 +84,7 @@ class McpToolCatalogTest {
                 McpToolCatalog.SETTINGS,
                 McpToolCatalog.DEVELOPER,
                 McpToolCatalog.INTERACTION_DEBUG,
+                McpToolCatalog.WEB_SESSION,
                 McpToolCatalog.AUTO_TASK
             ),
             McpToolCatalog.modules.map { it.id }.toSet()

@@ -23,12 +23,19 @@ import io.legado.app.help.book.isNotShelf
 import io.legado.app.help.book.isUpError
 import io.legado.app.help.book.isVideo
 import io.legado.app.help.exoplayer.ExoPlayerHelper
+import io.legado.app.help.RegexJsExtensions
 import io.legado.app.model.CacheBook
 import io.legado.app.model.ReadBook
 import io.legado.app.utils.GSON
+import io.legado.app.utils.quoteReplacementJs
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.selects.onTimeout
+import kotlinx.coroutines.selects.select
 import splitties.init.appCtx
 import java.util.Locale
+import java.util.regex.Matcher
 import kotlin.math.max
 import kotlin.math.min
 
@@ -475,6 +482,22 @@ object BookshelfMcpTools {
                 description = "Delete replacement rule draft records by id. This is a write operation intended for rollback after explicit user request.",
                 properties = mapOf("ids" to arraySchema("ReplaceRule.id list")),
                 required = listOf("ids")
+            ),
+            tool(
+                name = "bookshelf_replace_rule_test",
+                description = "Dry-run one replacement rule against sample text in memory. Nothing is saved and no rule is enabled or disabled. Supports the same syntax as the rule editor: regex pattern, literal replacement, and the @js: prefix for JS replacement functions. A safe timeout is enforced; a timeout returns an error instead of restarting the app.",
+                properties = mapOf(
+                    "pattern" to stringSchema("Regex pattern (is_regex=true) or literal find text (is_regex=false)"),
+                    "replacement" to stringSchema("Replacement text; prefix with @js: for a JS function body receiving result/chapter/book/java"),
+                    "text" to stringSchema("Sample text to apply the rule to"),
+                    "is_regex" to booleanSchema("Default true; false treats pattern as a literal string"),
+                    "name" to stringSchema("Optional rule name shown in logs, default mcp_replace_rule_test"),
+                    "timeout_seconds" to mapOf(
+                        "type" to "integer", "minimum" to 1, "maximum" to 60,
+                        "description" to "Timeout, 1..60 seconds, default 10"
+                    )
+                ),
+                required = listOf("pattern", "replacement", "text")
             )
         )
     }
@@ -559,9 +582,144 @@ object BookshelfMcpTools {
             "bookshelf_replace_rule_draft_upsert" -> upsertReplaceRuleDraft(arguments)
             "bookshelf_replace_rule_draft_apply" -> applyReplaceRuleDraft(arguments)
             "bookshelf_replace_rule_rollback" -> rollbackReplaceRuleDraft(arguments)
+            "bookshelf_replace_rule_test" -> replaceRuleTest(arguments)
             else -> null
         }
     }
+
+    /**
+     * replace_rule_test：在内存里试跑一条替换规则，纯预览、无副作用。
+     *
+     * 刻意不复用 [io.legado.app.utils.replace]（CharSequence.replace 扩展）：那条路径超时会
+     * toast、写崩溃日志并在 3 秒后重启 App，绝不能被 MCP 触发。这里自实现带安全超时的
+     * 执行器——超时只返回错误，不影响 App 进程；@js: 前缀的求值环境与规则引擎保持一致
+     * （bindings: result/chapter/book/java=RegexJsExtensions）。
+     */
+    private fun replaceRuleTest(arguments: JsonObject): Map<String, Any?> {
+        val (pattern, replacement, text) = McpModuleSupport.run {
+            Triple(
+                arguments.string("pattern", required = true)!!,
+                arguments.string("replacement", required = true)!!,
+                arguments.string("text", required = true)!!
+            )
+        }
+        val isRegex = McpModuleSupport.run { arguments.bool("is_regex") } ?: true
+        val name = McpModuleSupport.run { arguments.string("name") }?.takeIf { it.isNotBlank() }
+            ?: "mcp_replace_rule_test"
+        val timeoutMs = McpModuleSupport.run { arguments.int("timeout_seconds", 10, 1, 60) } * 1000L
+
+        if (!isRegex) {
+            val replaced = text.replace(pattern, replacement)
+            return McpModuleSupport.result(
+                "bookshelf_replace_rule_test",
+                mapOf(
+                    "is_regex" to false,
+                    "match_count" to countLiteralMatches(text, pattern),
+                    "replaced_text" to replaced,
+                    "changed" to (replaced != text)
+                )
+            )
+        }
+
+        val regex = runCatching { pattern.toRegex() }.getOrElse {
+            return McpModuleSupport.result(
+                "bookshelf_replace_rule_test", null,
+                "正则编译失败: ${it.localizedMessage}"
+            )
+        }
+        val isJs = replacement.startsWith("@js:")
+        val replacementBody = if (isJs) replacement.substring(4) else replacement
+        val startedAt = System.currentTimeMillis()
+        val outcome = runCatching {
+            // 与规则引擎同款的 select 超时模式：纯 CPU 的正则循环没有挂起点，
+            // withTimeout 观察不到取消，必须用 onJoin/onTimeout 竞速才能及时返回。
+            runBlocking {
+                var replaced: String? = null
+                var failure: Throwable? = null
+                val job = launch(Dispatchers.IO) {
+                    try {
+                        replaced = executeReplace(text, regex, replacementBody, isJs, name)
+                    } catch (t: Throwable) {
+                        failure = t
+                    }
+                }
+                select {
+                    job.onJoin { }
+                    onTimeout(timeoutMs) {
+                        throw IllegalStateException(
+                            "替换执行超时（${timeoutMs}ms），已安全中断；请缩小正则或加大 timeout_seconds"
+                        )
+                    }
+                }
+                failure?.let { throw it }
+                replaced ?: throw IllegalStateException("替换未产生结果")
+            }
+        }
+        val elapsed = System.currentTimeMillis() - startedAt
+        return outcome.fold(
+            onSuccess = { replaced ->
+                McpModuleSupport.result(
+                    "bookshelf_replace_rule_test",
+                    mapOf(
+                        "is_regex" to true,
+                        "match_count" to countRegexMatches(text, regex),
+                        "replaced_text" to replaced,
+                        "changed" to (replaced != text),
+                        "elapsed_ms" to elapsed
+                    )
+                )
+            },
+            onFailure = { e ->
+                McpModuleSupport.result(
+                    "bookshelf_replace_rule_test", null,
+                    e.localizedMessage ?: e.javaClass.simpleName
+                )
+            }
+        )
+    }
+
+    private fun executeReplace(
+        text: String,
+        regex: Regex,
+        replacementBody: String,
+        isJs: Boolean,
+        name: String
+    ): String {
+        val javaScriptExtensions by lazy { RegexJsExtensions(name) }
+        val matcher = regex.toPattern().matcher(text)
+        val buffer = StringBuffer()
+        while (matcher.find()) {
+            if (isJs) {
+                val jsResult = com.script.rhino.RhinoScriptEngine.run {
+                    val bindings = com.script.ScriptBindings()
+                    bindings["result"] = matcher.group()
+                    bindings["chapter"] = null
+                    bindings["book"] = null
+                    bindings["java"] = javaScriptExtensions
+                    eval(replacementBody, bindings)
+                }.toString()
+                matcher.appendReplacement(buffer, jsResult.quoteReplacementJs())
+            } else {
+                matcher.appendReplacement(buffer, Matcher.quoteReplacement(replacementBody))
+            }
+        }
+        matcher.appendTail(buffer)
+        return buffer.toString()
+    }
+
+    private fun countLiteralMatches(text: String, pattern: String): Int {
+        if (pattern.isEmpty()) return 0
+        var count = 0
+        var index = text.indexOf(pattern)
+        while (index >= 0) {
+            count++
+            index = text.indexOf(pattern, index + pattern.length)
+        }
+        return count
+    }
+
+    private fun countRegexMatches(text: String, regex: Regex): Int =
+        regex.findAll(text).count()
 
     private fun listGroups(): Map<String, Any?> {
         val groups = appDb.bookGroupDao.all.map { group ->

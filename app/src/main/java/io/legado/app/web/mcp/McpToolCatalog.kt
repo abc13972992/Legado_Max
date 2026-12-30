@@ -40,6 +40,7 @@ object McpToolCatalog {
     const val SETTINGS = "settings"
     const val DEVELOPER = "developer"
     const val INTERACTION_DEBUG = "interaction_debug"
+    const val WEB_SESSION = "web_session"
     const val AUTO_TASK = "auto_task"
 
     val modules: List<McpToolModule> = listOf(
@@ -149,6 +150,7 @@ object McpToolCatalog {
                 "bookshelf_replace_rule_draft_upsert",
                 "bookshelf_replace_rule_draft_apply",
                 "bookshelf_replace_rule_rollback",
+                "bookshelf_replace_rule_test",
                 // ---- 标签（并入书架，不再单列模块） ----
                 "bookshelf_tag_list",
                 "bookshelf_tag_stats_get",
@@ -199,7 +201,9 @@ object McpToolCatalog {
                 "debug_log_clear",
                 "toast_log_list",
                 "toast_log_clear",
-                "debug_session_status"
+                "debug_session_status",
+                "crash_log_list",
+                "crash_log_get"
             )
         ),
         McpToolModule(
@@ -210,7 +214,20 @@ object McpToolCatalog {
                 "source_login_ui_inspect",
                 "source_login_check",
                 "source_login_probe",
-                "reader_pay_probe"
+                "reader_pay_probe",
+                "eval_js"
+            )
+        ),
+        McpToolModule(
+            id = WEB_SESSION,
+            titleRes = R.string.mcp_module_web_session,
+            toolNames = setOf(
+                "get_cookies",
+                "set_cookie",
+                "clear_cookies",
+                "webview_render",
+                "webview_eval",
+                "webview_capture_once"
             )
         ),
         McpToolModule(
