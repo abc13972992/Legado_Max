@@ -22,6 +22,7 @@ class InteractionDebugMcpToolsTest {
         "source_login_check",
         "source_login_probe",
         "reader_pay_probe",
+        "eval_js",
     )
 
     private fun call(name: String, json: String = "{}"): Map<String, Any?>? =
@@ -31,7 +32,7 @@ class InteractionDebugMcpToolsTest {
     private fun warnings(result: Map<String, Any?>): List<String> = result["warnings"] as List<String>
 
     @Test
-    fun `tools exposes the 5 interaction debug tools`() {
+    fun `tools exposes the 6 interaction debug tools`() {
         val names = InteractionDebugMcpTools.tools().map { it["name"] }.toSet()
         assertEquals(expectedTools, names)
     }
