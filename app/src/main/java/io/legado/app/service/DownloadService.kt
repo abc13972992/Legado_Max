@@ -91,7 +91,8 @@ class DownloadService : BaseService() {
             IntentAction.start -> startDownload(
                 intent.getStringExtra("url"),
                 intent.getStringExtra("fileName"),
-                intent.getStringExtra("sourceUrl")
+                intent.getStringExtra("sourceUrl"),
+                intent.getIntExtra("mirrorIndex", Int.MIN_VALUE)
             )
 
             IntentAction.play -> {
@@ -107,6 +108,17 @@ class DownloadService : BaseService() {
                 val downloadId = intent.getLongExtra("downloadId", 0)
                 removeDownload(downloadId)
             }
+
+            // 通知栏「换镜像重试」按钮：仅在用户点选后切换下一个下载源
+            IntentAction.switchMirror -> {
+                val downloadId = intent.getLongExtra("downloadId", 0)
+                downloads[downloadId]?.let { info ->
+                    val nextIndex = info.mirrorIndex + 1
+                    if (DownloadMirror.isGithubUrl(info.url) && nextIndex < DownloadMirror.mirrorCount) {
+                        switchMirror(downloadId, info, nextIndex)
+                    }
+                }
+            }
         }
         return super.onStartCommand(intent, flags, startId)
     }
@@ -115,7 +127,12 @@ class DownloadService : BaseService() {
      * 开始下载
      */
     @Synchronized
-    private fun startDownload(url: String?, fileName: String?, sourceUrl: String?) {
+    private fun startDownload(
+        url: String?,
+        fileName: String?,
+        sourceUrl: String?,
+        mirrorIndex: Int = Int.MIN_VALUE
+    ) {
         if (url == null || fileName == null) {
             if (downloads.isEmpty()) {
                 stopSelf()
@@ -127,9 +144,12 @@ class DownloadService : BaseService() {
             return
         }
         kotlin.runCatching {
-            // GitHub 资产下载自动改走加速镜像，其他下载保持直连
-            val mirrorIndex = if (DownloadMirror.isGithubUrl(url)) 0 else -1
-            val requestUrl = DownloadMirror.resolve(url, mirrorIndex) ?: url
+            // 下载源由用户在更新对话框选择（-1 直连，>=0 镜像），这里只按选择改写，不自动换源；
+            // 非 GitHub 下载一律直连
+            val effectiveMirror = if (DownloadMirror.isGithubUrl(url) &&
+                mirrorIndex in -1 until DownloadMirror.mirrorCount
+            ) mirrorIndex else -1
+            val requestUrl = DownloadMirror.resolve(url, effectiveMirror) ?: url
             // 指定下载地址
             val request = DownloadManager.Request(Uri.parse(requestUrl))
             // 设置通知
@@ -142,12 +162,13 @@ class DownloadService : BaseService() {
             downloads[downloadId] = DownloadInfo(
                 url, fileName, notificationId,
                 requestUrl = requestUrl,
-                mirrorIndex = mirrorIndex
+                mirrorIndex = effectiveMirror
             )
             DownloadState.addTask(
                 downloadId, url, fileName, notificationId,
                 sourceUrl = sourceUrl ?: "",
-                downloadUrl = url
+                downloadUrl = url,
+                mirrorIndex = effectiveMirror
             )
             AppLog.put("📥开始下载: $fileName\nURL: $url")
             queryState()
@@ -166,7 +187,8 @@ class DownloadService : BaseService() {
     }
 
     /**
-     * 下载卡住时切换下一个加速镜像重试：取消旧任务、按原 URL 换镜像重新入队，
+     * 换镜像重试：由用户在通知栏点「换镜像重试」触发（不自动切换），
+     * 取消旧任务、按原 URL 换下一个镜像重新入队，
      * 保留原通知 ID 与任务信息，用户侧表现为同一个下载换了条线路。
      */
     @Synchronized
@@ -190,10 +212,11 @@ class DownloadService : BaseService() {
             DownloadState.addTask(
                 newId, info.url, info.fileName, info.notificationId,
                 sourceUrl = "",
-                downloadUrl = info.url
+                downloadUrl = info.url,
+                mirrorIndex = nextIndex
             )
             AppLog.put(
-                "🔁下载切换加速镜像(${nextIndex + 1}/${DownloadMirror.mirrorCount}): ${info.fileName}"
+                "🔁用户换镜像重试(${nextIndex + 1}/${DownloadMirror.mirrorCount}): ${info.fileName}"
             )
         }.onFailure {
             AppLog.put("切换下载镜像失败: ${info.fileName}", it)
@@ -306,18 +329,13 @@ class DownloadService : BaseService() {
                             // 卡住计时只在 RUNNING 状态累积，排队/暂停不误判
                             info = info.copy(lastProgressTime = now)
                         }
-                        // RUNNING 但超过阈值无字节进展视为卡住：能换镜像就自动换线，否则提示
+                        // RUNNING 但超过阈值无字节进展视为卡住：只提示并在通知栏提供换镜像入口，不自动换源
                         val stuck = statusInt == DownloadManager.STATUS_RUNNING &&
                             now - info.lastProgressTime >= STUCK_HINT_MS
+                        if (stuck && !info.stuckNotified) {
+                            AppLog.put("⏳下载无进展: ${info.fileName} 已 ${STUCK_HINT_MS / 1000} 秒无字节进展")
+                        }
                         if (stuck) {
-                            val nextIndex = info.mirrorIndex + 1
-                            if (info.mirrorIndex >= 0 && nextIndex < DownloadMirror.mirrorCount) {
-                                switchMirror(id, info, nextIndex)
-                                return@let
-                            }
-                            if (!info.stuckNotified) {
-                                AppLog.put("⏳下载无进展: ${info.fileName} 已 ${STUCK_HINT_MS / 1000} 秒无字节进展")
-                            }
                             info = info.copy(stuckNotified = true)
                         }
                         downloads[id] = info
@@ -328,7 +346,9 @@ class DownloadService : BaseService() {
                             max,
                             progress,
                             info.startTime,
-                            stuck = stuck
+                            stuck = stuck,
+                            canSwitchMirror = stuck && DownloadMirror.isGithubUrl(info.url) &&
+                                info.mirrorIndex + 1 < DownloadMirror.mirrorCount
                         )
                     }
                 } while (cursor.moveToNext())
@@ -371,7 +391,8 @@ class DownloadService : BaseService() {
         max: Int,
         progress: Int,
         startTime: Long,
-        stuck: Boolean = false
+        stuck: Boolean = false,
+        canSwitchMirror: Boolean = false
     ) {
         val notificationBuilder = NotificationCompat.Builder(this, AppConst.channelIdDownload)
             .setSmallIcon(R.drawable.ic_download)
@@ -391,6 +412,15 @@ class DownloadService : BaseService() {
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setGroup(groupKey)
             .setWhen(startTime)
+        if (stuck && canSwitchMirror) {
+            notificationBuilder.addAction(
+                0,
+                getString(R.string.download_switch_mirror),
+                servicePendingIntent<DownloadService>(IntentAction.switchMirror, notificationId) {
+                    putExtra("downloadId", downloadId)
+                }
+            )
+        }
         if (max > 0 && progress < max) {
             notificationBuilder.setProgress(max, progress, false)
         } else if (max <= 0) {

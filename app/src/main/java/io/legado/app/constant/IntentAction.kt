@@ -24,4 +24,5 @@ object IntentAction {
     const val remove = "remove"
     const val stopPlay = "stopPlay"
     const val refreshSchedule = "refreshSchedule"
+    const val switchMirror = "switchMirror"
 }

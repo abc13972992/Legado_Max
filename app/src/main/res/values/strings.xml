@@ -2896,4 +2896,8 @@ Night: %5$s / %6$s / %7$s / %8$s</string>
     <string name="mcp_perm_battery_desc">Stops the system from killing the service while the screen is off or the app stays in the background for a long time.</string>
     <string name="mcp_perm_local_network_title">Local network access</string>
     <string name="mcp_perm_local_network_desc">Android 17 and above: lets other devices on the same network reach the MCP service. Without it only this device can connect.</string>
+    <string name="download_source_title">Choose download source</string>
+    <string name="download_source_direct">Direct (GitHub)</string>
+    <string name="download_source_mirror">Mirror: %1$s</string>
+    <string name="download_switch_mirror">Retry with mirror</string>
 </resources>

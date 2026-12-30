@@ -31,7 +31,8 @@ data class DownloadTask(
     val downloadedSize: Int = 0,
     val speed: Long = 0,              // 下载速度 bytes/s
     val sourceUrl: String = "",       // 来源页面 URL
-    val downloadUrl: String = ""      // 文件直链 URL
+    val downloadUrl: String = "",     // 文件直链 URL
+    val mirrorIndex: Int = -1         // 下载源：-1 直连，>=0 为加速镜像序号
 )
 
 /**
@@ -77,7 +78,8 @@ object DownloadState {
         fileName: String,
         notificationId: Int,
         sourceUrl: String = "",
-        downloadUrl: String = ""
+        downloadUrl: String = "",
+        mirrorIndex: Int = -1
     ) {
         val task = DownloadTask(
             id = id,
@@ -86,7 +88,8 @@ object DownloadState {
             notificationId = notificationId,
             startTime = System.currentTimeMillis(),
             sourceUrl = sourceUrl,
-            downloadUrl = downloadUrl
+            downloadUrl = downloadUrl,
+            mirrorIndex = mirrorIndex
         )
         taskMap[id] = task
         updateFlow()
@@ -186,7 +189,10 @@ object DownloadState {
         val task = taskMap[id] ?: return
         downloadManager.remove(id)
         removeTask(id)
-        Download.start(context, task.url, task.fileName, task.sourceUrl.ifEmpty { null })
+        Download.start(
+            context, task.url, task.fileName,
+            task.sourceUrl.ifEmpty { null }, task.mirrorIndex
+        )
     }
 
     /**

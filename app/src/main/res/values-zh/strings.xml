@@ -2877,4 +2877,8 @@
     <string name="mcp_perm_battery_desc">避免息屏或长时间停留在后台时被系统停止服务。</string>
     <string name="mcp_perm_local_network_title">本地网络访问</string>
     <string name="mcp_perm_local_network_desc">Android 17 及以上：允许同网段的其它设备访问 MCP 服务；未授予时只有本机能连接。</string>
+    <string name="download_source_title">选择下载源</string>
+    <string name="download_source_direct">直连 GitHub</string>
+    <string name="download_source_mirror">加速镜像：%1$s</string>
+    <string name="download_switch_mirror">换镜像重试</string>
 </resources>

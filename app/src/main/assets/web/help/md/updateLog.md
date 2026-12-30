@@ -3,7 +3,7 @@
 **2026/12/30**
 
 - feat(MCP): 新增「站点会话」模块与 9 个工具——Cookie 读写三件套（get_cookies / set_cookie / clear_cookies，整域清除需显式确认）、真实书源环境 JS 求值（eval_js，返回求值结果与 java.log 输出）、替换规则内存试跑（bookshelf_replace_rule_test，带安全超时，超时只报错不再重启 App）、崩溃日志读取（crash_log_list / crash_log_get，分页读取外部缓存目录的 crash-*.log）、App 内 WebView 渲染与求值（webview_render / webview_eval，支持跨调用会话）、一次性抓包（webview_capture_once）
-- feat(下载): 应用内更新下载自动走加速镜像——GitHub 域名的下载地址自动改写为 gh-proxy.com 等加速镜像，卡住 30 秒无进展自动切换下一个镜像重试；非 GitHub 下载不受影响
+- feat(下载): 应用内更新下载支持手动选择下载源——GitHub 安装包下载前可选直连或加速镜像（gh-proxy.com / ghproxy.net），默认直连并记住上次选择；下载卡住 30 秒无进展时通知栏提示「连接缓慢」，并提供「换镜像重试」按钮，点选后才切换，不自动换源；非 GitHub 下载不受影响
 - fix(下载): 修复下载通知在文件总大小未知时不显示进度条的问题——现在未知大小时显示不确定进度条；连接缓慢超过 30 秒时通知栏明确提示「连接缓慢，可取消后重试」，不再让用户面对一条永远无进度的通知
 - feat(MCP): 新增接口鉴权——管理页可开启 Bearer Token 校验，令牌与 Web 服务共用，支持 Authorization 头、token 头和 ?token=/k= 参数三种传法，开启后无令牌请求一律拒绝；客户端配置一键复制时自动带上鉴权头
 - fix(MCP): 修复自动任务「删除」「启停」两个工具参数对不上的问题——现在按说明传任务 ID 就能正常删除和启停，之前这两个工具完全不可用

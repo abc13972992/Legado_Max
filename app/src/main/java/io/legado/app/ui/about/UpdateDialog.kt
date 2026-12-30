@@ -9,10 +9,14 @@ import io.legado.app.R
 import io.legado.app.base.BaseDialogFragment
 import io.legado.app.databinding.DialogUpdateBinding
 import io.legado.app.help.update.AppUpdate
+import io.legado.app.help.DownloadMirror
+import io.legado.app.constant.PreferKey
 import io.legado.app.lib.dialogs.SelectItem
 import io.legado.app.lib.theme.primaryColor
 import io.legado.app.model.Download
 import io.legado.app.utils.setLayout
+import io.legado.app.utils.getPrefInt
+import io.legado.app.utils.putPrefInt
 import io.legado.app.utils.toastOnUi
 import io.legado.app.utils.viewbindingdelegate.viewBinding
 import io.legado.app.help.InnerBrowserLinkResolver
@@ -88,8 +92,7 @@ class UpdateDialog() : BaseDialogFragment(R.layout.dialog_update) {
                     val url = arguments?.getString("url")
                     val name = arguments?.getString("name")
                     if (url != null && name != null) {
-                        Download.start(requireContext(), url, name)
-                        toastOnUi(R.string.download_start)
+                        startDownload(url, name)
                     }
                 }
                 R.id.menu_all_versions -> {
@@ -98,6 +101,38 @@ class UpdateDialog() : BaseDialogFragment(R.layout.dialog_update) {
             }
             return@setOnMenuItemClickListener true
         }
+    }
+
+    /**
+     * 开始下载：GitHub 安装包先让用户选择下载源（直连或加速镜像），
+     * 记住上次选择作为默认项；其他链接直接下载，不受影响。
+     */
+    private fun startDownload(url: String, name: String) {
+        if (!DownloadMirror.isGithubUrl(url)) {
+            Download.start(requireContext(), url, name)
+            toastOnUi(R.string.download_start)
+            return
+        }
+        // 0 直连，1..n 为镜像序号+1；默认直连，记住上次选择
+        val sources = mutableListOf(getString(R.string.download_source_direct))
+        repeat(DownloadMirror.mirrorCount) { index ->
+            sources.add(getString(R.string.download_source_mirror, DownloadMirror.mirrorName(index)))
+        }
+        val checked = requireContext().getPrefInt(PreferKey.downloadMirrorIndex, 0)
+            .coerceIn(0, sources.size - 1)
+        var selected = checked
+        AlertDialog.Builder(requireContext())
+            .setTitle(R.string.download_source_title)
+            .setSingleChoiceItems(sources.toTypedArray(), checked) { _, which ->
+                selected = which
+            }
+            .setPositiveButton(R.string.download_start) { _, _ ->
+                requireContext().putPrefInt(PreferKey.downloadMirrorIndex, selected)
+                Download.start(requireContext(), url, name, mirrorIndex = selected - 1)
+                toastOnUi(R.string.download_start)
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
     }
 
     private fun showAllVersionsDialog() {
@@ -114,8 +149,7 @@ class UpdateDialog() : BaseDialogFragment(R.layout.dialog_update) {
                     .setTitle(R.string.all_versions)
                     .setItems(items.map { it.title }.toTypedArray()) { _, which ->
                         val selected = items[which].value
-                        Download.start(requireContext(), selected.downloadUrl, selected.fileName)
-                        toastOnUi(R.string.download_start)
+                        startDownload(selected.downloadUrl, selected.fileName)
                     }
                     .show()
             }

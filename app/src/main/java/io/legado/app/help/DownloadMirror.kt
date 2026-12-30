@@ -32,6 +32,12 @@ object DownloadMirror {
     /** 可用镜像数量，供调用方判断还能不能继续回退。 */
     val mirrorCount: Int get() = mirrors.size
 
+    /** 镜像展示名，与 [mirrors] 一一对应，供下载源选择界面显示。 */
+    private val mirrorNames = listOf("gh-proxy.com", "ghproxy.net")
+
+    /** 指定序号镜像的展示名，越界返回 null。 */
+    fun mirrorName(index: Int): String? = mirrorNames.getOrNull(index)
+
     fun isGithubUrl(url: String): Boolean {
         val host = runCatching { URI(url).host?.lowercase() }.getOrNull() ?: return false
         return host in githubHosts

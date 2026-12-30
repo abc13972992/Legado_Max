@@ -425,4 +425,7 @@ object PreferKey {
 
     /** 被关闭的智能标签规则 id 集合（黑名单，未记录即开启） */
     const val smartTagsDisabledRules = "smartTagsDisabledRules"
+
+    /** 应用内更新下载的下载源选择：0 直连，1..n 为镜像序号+1 */
+    const val downloadMirrorIndex = "downloadMirrorIndex"
 }
