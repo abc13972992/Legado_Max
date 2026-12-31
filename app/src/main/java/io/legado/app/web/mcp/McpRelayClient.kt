@@ -155,6 +155,13 @@ class McpRelayClient(
             }
     }
 
+    private fun setConnected(connected: Boolean) {
+        if (isConnected != connected) {
+            isConnected = connected
+            onStateChanged.invoke(connected)
+        }
+    }
+
     private fun backoffMs(): Long {
         val backoff =
             (RECONNECT_MIN_MS shl failureCount.coerceAtMost(6))
