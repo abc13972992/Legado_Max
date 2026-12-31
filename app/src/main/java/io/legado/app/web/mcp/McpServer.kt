@@ -675,6 +675,7 @@ object McpServer {
             ?: RssContentMcpTools.call(name, arguments)
             ?: ExploreMcpTools.call(name, arguments)
             ?: InteractionDebugMcpTools.call(name, arguments)
+            ?: WebSessionMcpTools.call(name, arguments)
             ?: AutoTaskMcpTools.call(name, arguments)
 
     /** `tools/call` has to honour the same switch as `tools/list`, or the toggle is fake. */
