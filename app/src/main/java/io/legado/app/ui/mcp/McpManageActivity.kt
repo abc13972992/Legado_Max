@@ -14,6 +14,7 @@ import io.legado.app.constant.EventBus
 import io.legado.app.constant.PreferKey
 import io.legado.app.help.config.AppConfig
 import io.legado.app.lib.permission.PermissionsCompat
+import io.legado.app.service.McpRelayService
 import io.legado.app.service.McpService
 import io.legado.app.ui.widget.dialog.TextDialog
 import io.legado.app.utils.observeEvent
@@ -95,6 +96,10 @@ class McpManageActivity : BaseComposeActivity() {
 
             McpManageAction.CopyClientConfig -> copyClientConfig()
 
+            is McpManageAction.SetRelayEnabled -> setRelayEnabled(action.enabled)
+
+            is McpManageAction.EditRelayAddress -> editRelayAddress(action.text)
+
             is McpManageAction.SetAuthEnabled -> viewModel.setAuthEnabled(action.enabled)
 
             McpManageAction.CopyToken -> copyToken()
@@ -174,6 +179,34 @@ class McpManageActivity : BaseComposeActivity() {
         val mdText = String(assets.open("web/help/md/mcpHelp.md").readBytes())
         TextDialog(getString(R.string.mcp_manage), mdText, TextDialog.Mode.MD, "mcpHelp")
             .show(supportFragmentManager, "mcpHelp")
+    }
+
+    /**
+     * 中继开关：写偏好并启停 [McpRelayService]。
+     *
+     * 地址为空时给出提示并回弹开关——空地址连不上任何东西，与其让服务在
+     * 重连退避里空转，不如第一次就拦住。
+     */
+    private fun setRelayEnabled(enabled: Boolean) {
+        if (enabled && viewModel.uiState.value.relayAddressDraft.isBlank()) {
+            toastOnUi(R.string.mcp_relay_address_empty)
+            viewModel.setRelayEnabled(false)
+            return
+        }
+        viewModel.setRelayEnabled(enabled)
+        if (enabled) {
+            McpRelayService.start(this)
+        } else {
+            McpRelayService.stop(this)
+        }
+    }
+
+    /** 中继地址编辑即保存；服务在跑时立即用新地址重连，不用等下次开关切换 */
+    private fun editRelayAddress(text: String) {
+        viewModel.updateRelayAddressDraft(text)
+        if (viewModel.uiState.value.relayEnabled) {
+            McpRelayService.refreshAddress(this)
+        }
     }
 
     private fun setServiceEnabled(enabled: Boolean) {

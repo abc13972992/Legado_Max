@@ -767,6 +767,16 @@
                 android:value="mcp_server" />
         </service>
         <service
+            android:name=".service.McpRelayService"
+            android:foregroundServiceType="specialUse"
+            tools:targetApi="34">
+            <!-- 中继长连接与 MCP 服务同理：dataSync 受 Android 15 每日 6 小时配额限制，
+                 改用 specialUse 不受配额约束 -->
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="mcp_relay_client" />
+        </service>
+        <service
             android:name=".service.WebTileService"
             android:exported="true"
             android:foregroundServiceType="dataSync"

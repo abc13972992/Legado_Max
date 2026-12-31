@@ -5,7 +5,6 @@ package io.legado.app.constant
  */
 @Suppress("ConstPropertyName")
 object NotificationId {
-
     const val ReadAloudService = 101
     const val AudioPlayService = 102
     const val CacheBookService = 103
@@ -16,9 +15,9 @@ object NotificationId {
     const val VideoPlayService = 108
     const val AutoTaskService = 109
     const val McpService = 110 // 避开 WebService(105) 与 AutoTaskService(109)
+    const val McpRelayService = 111 // 长连接中继前台服务通知
     const val Download = 10000
     const val ExportBook = 201
     const val AutoTaskBookUpdateBase = 12000
     const val AutoTaskNotifyBase = 13000
-
 }

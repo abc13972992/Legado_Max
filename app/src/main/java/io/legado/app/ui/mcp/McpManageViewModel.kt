@@ -93,6 +93,23 @@ class McpManageViewModel : ViewModel() {
         }
     }
 
+    /**
+     * 长连接中继开关。
+     *
+     * 只写开关偏好；前台服务的启停由 Activity 执行（与 MCP 服务开关同一分工）。
+     */
+    fun setRelayEnabled(enabled: Boolean) {
+        AppConfig.mcpRelayEnabled = enabled
+        refresh()
+    }
+
+    /** 中继地址草稿：同步写偏好，避免再引入一个确认按钮；空白即清空，不回退内置地址 */
+    fun updateRelayAddressDraft(text: String) {
+        val draft = text.trim()
+        AppConfig.mcpRelayAddress = draft
+        _uiState.update { it.copy(relayAddressDraft = draft) }
+    }
+
     fun showPermissionDialog() {
         _uiState.update { it.copy(keepAlivePermissionDialogVisible = true) }
     }
@@ -146,6 +163,8 @@ class McpManageViewModel : ViewModel() {
             enabledToolCount = modules.filter { it.enabled }.sumOf { it.toolCount },
             totalToolCount = modules.sumOf { it.toolCount },
             keepAliveBall = AppConfig.mcpKeepAliveBall,
+            relayEnabled = AppConfig.mcpRelayEnabled,
+            relayAddressDraft = current.relayAddressDraft.ifBlank { AppConfig.mcpRelayAddress },
             keepAlivePermissions = McpKeepAlivePermission.applicable().map {
                 McpManagePermission(it, it.isGranted(), it.required)
             },

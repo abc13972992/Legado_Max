@@ -53,7 +53,7 @@ import io.legado.app.ui.widget.components.navigationBarBottomInset
 /**
  * MCP 服务管理页（入口：我的 - 精准管理 - MCP 服务管理）。
  *
- * 单列可滚动，自上而下：服务（开关/状态/地址）、后台保活悬浮球、端口、工具模块、客户端配置、说明。
+ * 单列可滚动，自上而下：服务（开关/状态/地址）、长连接中继地址、后台保活悬浮球、端口、工具模块、客户端配置、说明。
  * 只读 [McpManageUiState]、只抛 [McpManageAction]，平台操作由 `McpManageActivity` 执行。
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -90,6 +90,7 @@ fun McpManageScreen(
             verticalArrangement = Arrangement.spacedBy(AppDimens.cardSpacing),
         ) {
             item { McpManageServiceCard(state, onAction) }
+            item { McpManageRelayCard(state, onAction) }
             item { McpManageKeepAliveCard(state, onAction) }
             item { McpManagePortCard(state, onAction) }
             item { McpManageAuthCard(state, onAction) }
@@ -157,6 +158,49 @@ private fun McpManageServiceCard(
                     }
                 }
             }
+        }
+    }
+}
+
+/**
+ * 长连接中继地址区块：开关 + 中继地址输入。
+ *
+ * 沙箱无法直连本机 MCP 地址时，可启用中继地址进行中转。地址编辑即保存（失焦/输入均写入偏好），
+ * 地址内置为空，由用户填写自己的中继地址；不预置任何第三方中继，凭据参数同样不进源码。
+ */
+@Composable
+private fun McpManageRelayCard(
+    state: McpManageUiState,
+    onAction: (McpManageAction) -> Unit,
+) {
+    McpManageCard {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                McpManageCardTitle(stringResource(R.string.mcp_relay_title))
+                Text(
+                    text = stringResource(R.string.mcp_relay_summary),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Switch(
+                checked = state.relayEnabled,
+                onCheckedChange = { onAction(McpManageAction.SetRelayEnabled(it)) },
+            )
+        }
+        // 地址输入行只在开关打开时出现；无确认按钮，输入即保存
+        if (state.relayEnabled) {
+            HorizontalDivider(
+                modifier = Modifier.padding(vertical = AppDimens.manageRowSpacing),
+                thickness = AppDimens.dividerThickness,
+            )
+            OutlinedTextField(
+                value = state.relayAddressDraft,
+                onValueChange = { onAction(McpManageAction.EditRelayAddress(it)) },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+                label = { Text(stringResource(R.string.mcp_relay_address_hint)) },
+            )
         }
     }
 }

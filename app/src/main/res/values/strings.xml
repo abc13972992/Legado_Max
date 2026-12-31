@@ -2843,6 +2843,13 @@ Night: %5$s / %6$s / %7$s / %8$s</string>
     <string name="mcp_service">MCP service</string>
     <string name="mcp_service_desc">Exposes book sources, bookshelf and settings to MCP clients. For development and debugging only.</string>
     <string name="mcp_service_url_format">%s/mcp</string>
+    <string name="mcp_relay_title">Long-connection relay</string>
+    <string name="mcp_relay_summary">When the sandbox cannot reach this device\'s MCP address directly, enable a relay address for forwarding.</string>
+    <string name="mcp_relay_address_hint">Relay address</string>
+    <string name="mcp_relay_notification_title">MCP relay</string>
+    <string name="mcp_relay_notification_connected">Connected to relay, remote commands arrive in real time</string>
+    <string name="mcp_relay_notification_connecting">Connecting to relay…</string>
+    <string name="mcp_relay_address_empty">Please enter a relay address first</string>
     <string name="mcp_port_title">Port</string>
     <string name="mcp_port_summary">Current port %s</string>
     <string name="mcp_port_invalid">Port must be 1024-65530 and must not conflict with the web service port</string>

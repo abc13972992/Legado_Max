@@ -1,6 +1,7 @@
 package io.legado.app.ui.mcp
 
 import androidx.annotation.StringRes
+import io.legado.app.help.config.AppConfig
 
 /*
  * MCP 服务管理页的状态与动作模型。
@@ -55,6 +56,10 @@ data class McpManageUiState(
     val keepAlivePermissions: List<McpManagePermission> = emptyList(),
     /** 开启开关后弹出的权限清单提醒弹窗 */
     val keepAlivePermissionDialogVisible: Boolean = false,
+    /** 长连接中继开关（`PreferKey.mcpRelayEnabled`） */
+    val relayEnabled: Boolean = false,
+    /** 中继地址输入框草稿（`AppConfig.mcpRelayAddress`） */
+    val relayAddressDraft: String = AppConfig.mcpRelayAddress,
     /** 接口鉴权开关（`PreferKey.mcpAuthEnabled`），令牌与 Web 服务共用 */
     val authEnabled: Boolean = false,
     /** 掩码后的鉴权令牌（前4+****+后4）；令牌过短时为 null，不展示掩码行 */
@@ -112,6 +117,12 @@ sealed interface McpManageAction {
 
     /** 模块开关：写 `PreferKey.mcpDisabledToolModules` */
     data class SetModuleEnabled(val moduleId: String, val enabled: Boolean) : McpManageAction
+
+    /** 长连接中继开关：写 `PreferKey.mcpRelayEnabled`，启停由 Activity 执行 */
+    data class SetRelayEnabled(val enabled: Boolean) : McpManageAction
+
+    /** 中继地址输入框变化：更新草稿并写入 `AppConfig.mcpRelayAddress` */
+    data class EditRelayAddress(val text: String) : McpManageAction
 
     /** 复制 MCP 客户端配置片段 */
     data object CopyClientConfig : McpManageAction

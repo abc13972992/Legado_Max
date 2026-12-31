@@ -645,6 +645,9 @@ object AppConfig : SharedPreferences.OnSharedPreferenceChangeListener {
 
     const val defaultSpeechRate = 5
 
+    /** MCP 长连接中继默认地址：内置为空，不预置任何第三方中继；用户在设置页自行填写自己的中继地址 */
+    const val DEFAULT_MCP_RELAY_ADDRESS = ""
+
     var ttsSpeechRate: Int
         get() = appCtx.getPrefInt(PreferKey.ttsSpeechRate, defaultSpeechRate)
         set(value) {
@@ -789,6 +792,27 @@ object AppConfig : SharedPreferences.OnSharedPreferenceChangeListener {
      */
     val mcpKeepAliveBall: Boolean
         get() = appCtx.getPrefBoolean(PreferKey.mcpKeepAliveBall, false)
+
+    /**
+     * MCP 长连接中继开关与地址。
+     *
+     * 默认地址为当前调试用的 WorkBuddy 中继主机；sharecode/k 等私有凭据参数
+     * 不写入源码，由用户在界面中自行补全。
+     */
+    var mcpRelayEnabled: Boolean
+        get() = appCtx.getPrefBoolean(PreferKey.mcpRelayEnabled, false)
+        set(value) {
+            appCtx.putPrefBoolean(PreferKey.mcpRelayEnabled, value)
+        }
+
+    var mcpRelayAddress: String
+        get() {
+            val stored = appCtx.getPrefString(PreferKey.mcpRelayAddress, DEFAULT_MCP_RELAY_ADDRESS)
+            return stored?.takeIf { it.isNotBlank() } ?: DEFAULT_MCP_RELAY_ADDRESS
+        }
+        set(value) {
+            appCtx.putPrefString(PreferKey.mcpRelayAddress, value)
+        }
 
     var webServiceAuthEnabled: Boolean
         get() = appCtx.getPrefBoolean(PreferKey.webServiceAuthEnabled, false)

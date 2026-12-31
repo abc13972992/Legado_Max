@@ -2827,6 +2827,13 @@
     <string name="mcp_service">MCP 服务</string>
     <string name="mcp_service_desc">向 MCP 客户端开放书源、书架与设置，仅用于开发调试</string>
     <string name="mcp_service_url_format">%s/mcp</string>
+    <string name="mcp_relay_title">长连接中继地址</string>
+    <string name="mcp_relay_summary">沙箱无法直连本机 mcp 地址时，可启用中继地址进行中转</string>
+    <string name="mcp_relay_address_hint">中继地址</string>
+    <string name="mcp_relay_notification_title">MCP 中继</string>
+    <string name="mcp_relay_notification_connected">已连接中继，远程指令实时送达</string>
+    <string name="mcp_relay_notification_connecting">正在连接中继…</string>
+    <string name="mcp_relay_address_empty">请先填写中继地址</string>
     <string name="mcp_port_title">端口</string>
     <string name="mcp_port_summary">当前端口 %s</string>
     <string name="mcp_port_invalid">端口需在 1024～65530 之间，且不能与 Web 服务端口冲突</string>

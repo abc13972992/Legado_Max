@@ -2384,6 +2384,13 @@
     <string name="mcp_service">MCP 服務</string>
     <string name="mcp_service_desc">向 MCP 用戶端開放書源、書架與設定，僅用於開發除錯</string>
     <string name="mcp_service_url_format">%s/mcp</string>
+    <string name="mcp_relay_title">長連接中繼位址</string>
+    <string name="mcp_relay_summary">沙箱無法直連本機 mcp 位址時，可啟用中繼位址進行中轉</string>
+    <string name="mcp_relay_address_hint">中繼位址</string>
+    <string name="mcp_relay_notification_title">MCP 中繼</string>
+    <string name="mcp_relay_notification_connected">已連接中繼，遠端指令即時送達</string>
+    <string name="mcp_relay_notification_connecting">正在連接中繼…</string>
+    <string name="mcp_relay_address_empty">請先填寫中繼位址</string>
     <string name="mcp_port_title">埠</string>
     <string name="mcp_port_summary">目前埠 %s</string>
     <string name="mcp_port_invalid">埠需介於 1024～65530，且不可與 Web 服務埠衝突</string>
