@@ -1614,7 +1614,7 @@
     <string name="official_version">Official</string>
     <string name="beta_release_version">Beta</string>
     <string name="beta_releaseA_version">Coexist</string>
-    <string name="beta_releaseS_version" translatable="false">正式版</string>
+    <string name="beta_releaseS_version" translatable="false">共存版</string>
     <string name="stream_read_aloud_audio">Stream Audio Playback</string>
     <string name="stream_read_aloud_audio_summary">Play while downloading, may stutter on poor network, only for TTS sources</string>
     <string name="read_aloud_floating_ui">Enable Read Aloud Floating Window</string>

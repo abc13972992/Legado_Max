@@ -131,6 +131,8 @@ class SourceLoginDialog :
         }
         if (codeStr != null) {
             hasChange = true
+            // 重建前把输入框当前值同步进 loginInfo，避免重建后按旧登录信息回填、覆盖用户正在输入的内容
+            viewModel.loginInfo.putAll(getLoginData(rowUis))
             lifecycleScope.launch(Main) {
                 withContext(IO) {
                     val loginUiJson = evalUiJs(codeStr)
@@ -139,6 +141,7 @@ class SourceLoginDialog :
                 rowUiBuilder(source, rowUis, deltaUp)
             }
         } else {
+            viewModel.loginInfo.putAll(getLoginData(rowUis))
             rowUis = loginUi(loginUiStr)
             rowUiBuilder(source, rowUis, deltaUp)
         }
@@ -775,6 +778,8 @@ class SourceLoginDialog :
             }
             stateJson = candidateState
             val stored = storedLoginInfo()
+            // 本次会话已输入值：重建时优先于已保存的登录信息，避免用户正在输入的内容被旧凭据覆盖
+            val sessionInput = getLoginData(rowUis)
             viewModel.loginInfo.clear()
             newRows.forEach { row ->
                 val key = row.key ?: return@forEach
@@ -784,7 +789,7 @@ class SourceLoginDialog :
                     row.type == Type.toggle
                 ) {
                     val choices = row.choices()
-                    val resolved = LoginUiV2.resolveFieldValue(row.value, null, stored[key])
+                    val resolved = LoginUiV2.resolveFieldValue(row.value, sessionInput[key], stored[key])
                         ?: row.default
                         ?: choices.firstOrNull()
                         ?: ""
