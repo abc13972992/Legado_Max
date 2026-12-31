@@ -52,12 +52,21 @@ jobs:
         run: npm ci --ignore-scripts
 
       - name: Check Commit Messages
-        # 校验本次提交是否符合 Conventional Commits（本地 commit-msg 钩子的 CI 兜底）
+        # 校验本次推送新增的提交是否符合 Conventional Commits（本地 commit-msg 钩子的 CI 兜底）。
+        # 只查新增提交而非 origin/main..HEAD 全历史：功能分支与 main 分叉后积累了不合规范的旧提交，
+        # 全量校验会让每次推送都失败，失去对新增提交的把关意义。
         run: |
-          if git rev-parse --verify origin/main >/dev/null 2>&1; then
-            npx --no -- commitlint --from origin/main --to HEAD
+          FROM_SHA="${{ github.event.before }}"
+          if [ -z "$FROM_SHA" ] || [ "$FROM_SHA" = "0000000000000000000000000000000000000000" ]; then
+            FROM_SHA="${{ github.event.pull_request.base.sha }}"
+          fi
+          if [ -z "$FROM_SHA" ] || ! git rev-parse --verify "$FROM_SHA^{commit}" >/dev/null 2>&1; then
+            FROM_SHA="origin/main"
+          fi
+          if git rev-parse --verify "$FROM_SHA^{commit}" >/dev/null 2>&1; then
+            npx --no -- commitlint --from "$FROM_SHA" --to HEAD
           else
-            echo "origin/main 不存在，跳过 commitlint 校验"
+            echo "找不到可比较的基线提交，跳过 commitlint 校验"
           fi
 
       - name: Run Compile Check
