@@ -1,5 +1,11 @@
 # 更新日志
 
+**2026/12/31**
+
+- feat(MCP): 新增「长连接中继」——MCP 服务页新增「长连接中继地址」模块，开关打开后 App 与中继保持 WebSocket 实时连接，云端指令即时送达本地 MCP，替代每分钟轮询；断线自动重连（指数退避）、网络切换即时恢复、30 秒心跳；中继服务端保留 HTTP 轮询接口兼容旧方式
+- fix(MCP): 前台服务类型改用 specialUse，规避 Android 15 dataSync 每日 6 小时配额限制
+- fix(安全): 不再内置任何默认中继地址，需在 MCP 服务页自行填写中继地址后再打开开关
+
 **2026/12/30**
 
 - feat(MCP): 新增「站点会话」模块与 9 个工具——Cookie 读写三件套（get_cookies / set_cookie / clear_cookies，整域清除需显式确认）、真实书源环境 JS 求值（eval_js，返回求值结果与 java.log 输出）、替换规则内存试跑（bookshelf_replace_rule_test，带安全超时，超时只报错不再重启 App）、崩溃日志读取（crash_log_list / crash_log_get，分页读取外部缓存目录的 crash-*.log）、App 内 WebView 渲染与求值（webview_render / webview_eval，支持跨调用会话）、一次性抓包（webview_capture_once）
