@@ -18,7 +18,7 @@ import io.legado.app.utils.stopService
 import io.legado.app.web.mcp.McpRelayClient
 
 /**
- * 长连接中继前台服务：托管 [McpRelayClient]，与中继服务器保持一条 WebSocket 长连接。
+ * 长连接中继前台服务：托管 [McpRelayClient]，与中继信箱保持 HTTP 长轮询。
  *
  * 与 [McpService] 的分工：MCP 本地服务负责监听局域网端口，本服务只负责「出站」的
  * 中继通道，两者开关独立、生命周期互不依赖——中继开着而本地服务没开时，指令

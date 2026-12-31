@@ -9,47 +9,42 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import okhttp3.Response
-import okhttp3.WebSocket
-import okhttp3.WebSocketListener
+import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
+import java.io.IOException
 import android.util.Base64
 import java.util.concurrent.TimeUnit
 import java.util.zip.GZIPInputStream
 import java.util.zip.GZIPOutputStream
 
 /**
- * 长连接中继客户端：与中继服务器保持一条 WebSocket 长连接，
- * 把云端投递的 MCP 请求实时转交给 [McpServer] 协议内核，结果原路推回。
+ * 中继客户端：与中继信箱之间走 HTTP 长轮询（与 WorkBuddy 托管中继同一套协议），
+ * 把云端投递的 MCP 请求转交给 [McpServer] 协议内核，结果原路回传。
  *
- * 中继是一根「傻管道」：不设防、不加新凭据，指令合法性由 MCP 自身令牌负责。
- * 消息信封沿用轮询方案的 `DTHZ1:` 约定（gzip + base64），云端与设备两侧自动识别：
+ * 协议（地址可带 `?sharecode=..&k=..` 等私有凭据参数，客户端原样透传）：
  *
- * - 下行（云端 → 设备）：`{"type":"mcp","id":"<任务id>","body":"<JSON-RPC 文本或 DTHZ1: 信封>"}`
- * - 上行（设备 → 云端）：`{"type":"result","id":"<任务id>","response":"<文本或 DTHZ1: 信封>"}`
- * - 心跳：设备每 [HEARTBEAT_INTERVAL_MS] 发 `{"type":"ping"}`，服务端回 `{"type":"pong"}`；
- *   超过 [PONG_TIMEOUT_MS] 没收到任何服务端消息视为假死，主动重连。
+ * - 取件：`GET {base}/poll?{query}`，服务端长轮询最长约 20 秒；
+ *   有任务返回 `{"id":"<任务id>","body":"<JSON-RPC 文本或 DTHZ1: 信封>"}`，
+ *   无任务返回 `{"id":null,"body":""}`。
+ * - 回传：`POST {base}/result?{query}&id=<任务id>`，body `{"id","response"}`。
+ * - 存活判定：一次取到 HTTP 200 即视为在线；连续失败按退避重试。
  *
- * 与轮询方案的两处刻意差异：
- * - 大结果只压缩不分帧：分帧兜底是轮询时代为绕开「GET 查询串 8KB 上限」的产物，
- *   WebSocket 帧与 HTTP body 都没有这个限制，分帧反而增加两侧状态机复杂度。
- * - 压缩阈值只看长度（[COMPRESS_THRESHOLD_CHARS]），不再匹配 WorkBuddy 网关的
- *   WAF 敏感词——自建中继没有那道墙。
- *
- * 请求串行处理：与轮询脚本语义一致，避免两个调试类请求并发争抢 [McpServer] 内部的
- * 调试回调单例；心跳与消息处理分属不同协程，长工具调用不会拖死心跳。
+ * 消息信封沿用 `DTHZ1:` 约定（gzip + base64），云端与设备两侧自动识别。
+ * 请求串行处理：取件 → 执行 → 回传 → 再取件，与轮询脚本语义一致，避免两个调试类
+ * 请求并发争抢 [McpServer] 内部的调试回调单例。
  */
 class McpRelayClient(
     private val onStateChanged: (Boolean) -> Unit = {},
-) : WebSocketListener() {
+) {
     companion object {
         /** 信封前缀：与轮询脚本、云端读取侧共用同一约定 */
         const val ENVELOPE_PREFIX = "DTHZ1:"
@@ -57,26 +52,24 @@ class McpRelayClient(
         /** 超过该长度（字符）的回传结果先 gzip + base64 再发 */
         private const val COMPRESS_THRESHOLD_CHARS = 1200
 
-        /** 心跳间隔 */
-        private const val HEARTBEAT_INTERVAL_MS = 30_000L
-
-        /** 超过该时长没有收到服务端任何消息（含 pong）即判定假死 */
-        private const val PONG_TIMEOUT_MS = 90_000L
-
         /** 重连起始间隔与上限；退避位移最多 6 位（64 倍），避免溢出 */
         private const val RECONNECT_MIN_MS = 5_000L
         private const val RECONNECT_MAX_MS = 5 * 60_000L
 
-        /** 设备标识：单设备中继场景固定一个，服务端按它路由指令 */
-        private const val DEVICE_ID = "legado"
+        /** 服务端长轮询最长约 20 秒，读超时须留足余量 */
+        private const val POLL_READ_TIMEOUT_MS = 35_000L
+
+        /** 结果回传失败时的重试次数 */
+        private const val RESULT_RETRIES = 2
+
+        private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
 
         private val okHttpClient: OkHttpClient by lazy {
             OkHttpClient
                 .Builder()
                 .connectTimeout(15, TimeUnit.SECONDS)
-                .readTimeout(0, TimeUnit.MILLISECONDS) // 长连接不设读超时
+                .readTimeout(POLL_READ_TIMEOUT_MS, TimeUnit.MILLISECONDS)
                 .writeTimeout(15, TimeUnit.SECONDS)
-                .pingInterval(0, TimeUnit.MILLISECONDS) // 心跳由本类自己发，语义更可控
                 .build()
         }
     }
@@ -84,25 +77,14 @@ class McpRelayClient(
     /** 连接生命周期归这个 scope 管；实例随 Service 销毁时整体取消 */
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
-    private var webSocket: WebSocket? = null
-
-    /** 串行处理下行消息的工作协程，重连时重建 */
-    private var workerJob: Job? = null
-
-    /** 心跳协程，重连时重建 */
-    private var heartbeatJob: Job? = null
-
-    /** 重连协程 */
-    private var reconnectJob: Job? = null
+    /** 轮询主循环协程，地址更新或网络切换时重建 */
+    private var pollJob: Job? = null
 
     @Volatile
     private var running = false
 
-    /** 连续失败次数，决定重连退避；成功建立连接后归零 */
+    /** 连续失败次数，决定重连退避；成功取件后归零 */
     private var failureCount = 0
-
-    @Volatile
-    private var lastServerMessageAt = 0L
 
     /** 供通知与 UI 展示当前连接状态 */
     @Volatile
@@ -111,25 +93,19 @@ class McpRelayClient(
 
     // ---- 生命周期 ----
 
-    /** 启动并保持连接；重复调用无副作用 */
+    /** 启动并保持轮询；重复调用无副作用 */
     fun start() {
         if (running) return
         running = true
         failureCount = 0
-        connect()
+        startPolling()
     }
 
-    /** 断开连接并停止一切协程；之后可重新 start() */
+    /** 停止轮询；之后可重新 start() */
     fun stop() {
         running = false
-        reconnectJob?.cancel()
-        reconnectJob = null
-        heartbeatJob?.cancel()
-        heartbeatJob = null
-        workerJob?.cancel()
-        workerJob = null
-        webSocket?.close(1000, "client stop")
-        webSocket = null
+        pollJob?.cancel()
+        pollJob = null
         setConnected(false)
     }
 
@@ -139,154 +115,89 @@ class McpRelayClient(
         scope.cancel()
     }
 
-    /** 网络切换、地址更新等场景下的立即重连：有连接则断开走统一重连路径，未连接则直接建连 */
+    /** 网络切换、地址更新等场景下的立即重启轮询 */
     fun reconnectNow() {
         if (!running) return
-        val ws = webSocket
-        if (ws == null) {
-            // 空地址待命后填好地址、或此前连接从未建立：直接发起连接
-            connect()
-        } else {
-            ws.close(1000, "network changed")
-        }
-    }
-
-    // ---- 连接管理 ----
-
-    private fun connect() {
-        if (!running) return
-        val address = AppConfig.mcpRelayAddress.trim().trimEnd('/')
-        if (address.isBlank()) {
-            setConnected(false)
-            return
-        }
-        val request =
-            try {
-                Request
-                    .Builder()
-                    .url("$address/ws?device=$DEVICE_ID")
-                    .build()
-            } catch (e: Exception) {
-                // 地址不合法（缺 scheme 等）：按失败退避重试，用户改好地址后下一轮自然连上
-                scheduleReconnect()
-                return
-            }
-        webSocket = okHttpClient.newWebSocket(request, this)
-    }
-
-    private fun scheduleReconnect() {
-        if (!running) return
-        reconnectJob?.cancel()
-        val backoff =
-            (RECONNECT_MIN_MS shl failureCount.coerceAtMost(6))
-                .coerceAtMost(RECONNECT_MAX_MS)
-        failureCount++
-        reconnectJob =
-            scope.launch {
-                delay(backoff)
-                connect()
-            }
-    }
-
-    private fun setConnected(connected: Boolean) {
-        if (isConnected != connected) {
-            isConnected = connected
-            onStateChanged.invoke(connected)
-        }
-    }
-
-    // ---- WebSocketListener ----
-
-    override fun onOpen(
-        webSocket: WebSocket,
-        response: Response,
-    ) {
-        failureCount = 0
-        lastServerMessageAt = System.currentTimeMillis()
-        setConnected(true)
-        startHeartbeat()
-        startWorker()
-    }
-
-    override fun onMessage(
-        webSocket: WebSocket,
-        text: String,
-    ) {
-        lastServerMessageAt = System.currentTimeMillis()
-        // 只入队，交给串行 worker 处理
-        messageQueue.trySend(text)
-    }
-
-    override fun onFailure(
-        webSocket: WebSocket,
-        t: Throwable,
-        response: Response?,
-    ) {
+        pollJob?.cancel()
+        pollJob = null
         setConnected(false)
-        t.printOnDebug()
-        scheduleReconnect()
+        startPolling()
     }
 
-    override fun onClosed(
-        webSocket: WebSocket,
-        code: Int,
-        reason: String,
-    ) {
-        setConnected(false)
-        scheduleReconnect()
-    }
+    // ---- 轮询主循环 ----
 
-    // ---- 下行消息队列与串行处理 ----
-
-    private val messageQueue = Channel<String>(Channel.UNLIMITED)
-
-    private fun startWorker() {
-        workerJob?.cancel()
-        workerJob =
-            scope.launch {
-                for (text in messageQueue) {
-                    if (!running) break
-                    handleServerMessage(text)
-                }
-            }
-    }
-
-    private fun startHeartbeat() {
-        heartbeatJob?.cancel()
-        heartbeatJob =
+    private fun startPolling() {
+        pollJob?.cancel()
+        pollJob =
             scope.launch {
                 while (isActive && running) {
-                    delay(HEARTBEAT_INTERVAL_MS)
-                    if (!running) break
-                    val stale = System.currentTimeMillis() - lastServerMessageAt > PONG_TIMEOUT_MS
-                    val sent = webSocket?.send("""{"type":"ping"}""") ?: false
-                    if (stale || !sent) {
-                        // 假死或发送失败：主动断开，走 onFailure 的统一重连路径
-                        webSocket?.close(1000, "heartbeat timeout")
-                        break
+                    val endpoint = resolveEndpoint() ?: run {
+                        // 地址为空或不合法：待命，用户改好地址后由 reconnectNow 唤醒
+                        setConnected(false)
+                        delay(RECONNECT_MIN_MS)
+                        continue
+                    }
+                    try {
+                        pollOnce(endpoint)
+                        failureCount = 0
+                        setConnected(true)
+                    } catch (e: IOException) {
+                        setConnected(false)
+                        e.printOnDebug()
+                        delay(backoffMs())
+                    } catch (e: Exception) {
+                        // 响应不是合法 JSON（如网关错误页）等：同样按失败退避
+                        setConnected(false)
+                        e.printOnDebug()
+                        delay(backoffMs())
                     }
                 }
             }
     }
 
-    private suspend fun handleServerMessage(text: String) {
-        val root =
-            runCatching { JsonParser.parseString(text) }.getOrNull()
-                ?: return
-        if (!root.isJsonObject) return
-        val obj = root.asJsonObject
-        when (obj.get("type")?.takeIf { it.isJsonPrimitive }?.asString) {
-            "pong" -> return
-            "mcp" ->
-                handleMcpTask(
-                    obj.get("id")?.takeIf { it.isJsonPrimitive }?.asString ?: return,
-                    obj.get("body")?.takeIf { it.isJsonPrimitive }?.asString ?: "",
-                )
+    private fun backoffMs(): Long {
+        val backoff =
+            (RECONNECT_MIN_MS shl failureCount.coerceAtMost(6))
+                .coerceAtMost(RECONNECT_MAX_MS)
+        failureCount++
+        return backoff
+    }
+
+    /** 解析中继地址为 `{base, query}`；为空或非法返回 null */
+    private fun resolveEndpoint(): Pair<String, String>? {
+        val address = AppConfig.mcpRelayAddress.trim()
+        if (address.isBlank()) return null
+        val url =
+            address.toHttpUrlOrNull() ?: return null
+        val base = "${url.scheme}://${url.host}${url.encodedPath}".trimEnd('/')
+        val query = url.encodedQuery ?: ""
+        return base to query
+    }
+
+    private suspend fun pollOnce(endpoint: Pair<String, String>) {
+        val (base, query) = endpoint
+        val pollUrl = buildUrl(base, "/poll", query)
+        val request = Request.Builder().url(pollUrl).get().build()
+        okHttpClient.newCall(request).execute().use { resp ->
+            if (!resp.isSuccessful) throw IOException("poll HTTP ${resp.code}")
+            val text = resp.body?.string().orEmpty()
+            val root =
+                runCatching { JsonParser.parseString(text) }.getOrNull()
+                    ?: throw IOException("poll response not json")
+            if (!root.isJsonObject) throw IOException("poll response not object")
+            val obj = root.asJsonObject
+            val id = obj.get("id")?.takeIf { it.isJsonPrimitive }?.asString
+            val body = obj.get("body")?.takeIf { it.isJsonPrimitive }?.asString ?: ""
+            if (!id.isNullOrBlank() && body.isNotEmpty()) {
+                handleMcpTask(base, query, id, body)
+            }
         }
     }
 
     /** 解包信封 → 交给 MCP 内核 → 打包回传 */
     private suspend fun handleMcpTask(
+        base: String,
+        query: String,
         taskId: String,
         body: String,
     ) {
@@ -296,10 +207,12 @@ class McpRelayClient(
                 val json = McpServer.handleJsonRpc(plain)
                 json?.let { GSON.toJson(it) } ?: ""
             }
-        sendResult(taskId, response)
+        sendResult(base, query, taskId, response)
     }
 
     private fun sendResult(
+        base: String,
+        query: String,
         taskId: String,
         response: String,
     ) {
@@ -309,9 +222,32 @@ class McpRelayClient(
             } else {
                 response
             }
-        val payload = GSON.toJson(mapOf("type" to "result", "id" to taskId, "response" to wire))
-        webSocket?.send(payload)
+        val payload = GSON.toJson(mapOf("id" to taskId, "response" to wire))
+        repeat(RESULT_RETRIES + 1) { attempt ->
+            try {
+                val url = buildUrl(base, "/result", if (query.isEmpty()) "id=$taskId" else "$query&id=$taskId")
+                val request =
+                    Request
+                        .Builder()
+                        .url(url)
+                        .post(payload.toRequestBody(JSON_MEDIA_TYPE))
+                        .build()
+                okHttpClient.newCall(request).execute().use { resp ->
+                    if (!resp.isSuccessful) throw IOException("result HTTP ${resp.code}")
+                }
+                return
+            } catch (e: IOException) {
+                e.printOnDebug()
+                if (attempt == RESULT_RETRIES) return
+            }
+        }
     }
+
+    private fun buildUrl(
+        base: String,
+        path: String,
+        query: String,
+    ): String = if (query.isEmpty()) "$base$path" else "$base$path?$query"
 
     // ---- DTHZ1: 信封 ----
 
