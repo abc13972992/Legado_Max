@@ -11,9 +11,11 @@ import io.legado.app.api.controller.BookSourceController
 import io.legado.app.constant.AppLog
 import io.legado.app.constant.PreferKey
 import io.legado.app.data.appDb
+import io.legado.app.data.entities.BookSource
 import io.legado.app.data.entities.SearchBook
 import io.legado.app.data.repository.debug.DebugEventCenter
 import io.legado.app.help.config.AppConfig
+import io.legado.app.help.http.okHttpClient
 import io.legado.app.help.source.clearExploreKindsCache
 import io.legado.app.help.source.exploreKinds
 import io.legado.app.help.source.renderRole
@@ -26,6 +28,7 @@ import io.legado.app.model.jsSource.isJsSource
 import io.legado.app.model.webBook.SearchModel
 import io.legado.app.ui.book.search.SearchScope
 import io.legado.app.utils.GSON
+import io.legado.app.utils.fromJsonArrayOrObject
 import io.legado.app.utils.getPrefBoolean
 import io.legado.app.utils.getPrefStringSet
 import splitties.init.appCtx
@@ -86,6 +89,10 @@ object McpServer {
     private const val MAX_DEBUG_LOG_STACK_CHARS = 64 * 1024
     private const val DEFAULT_TOAST_LOG_LIMIT = 20
     private const val MAX_TOAST_LOG_LIMIT = 100
+
+    /** book_source_import_url 的单次下载上限与超时，防止超大文件或慢速源拖垮 MCP 调用。 */
+    private const val MAX_BOOK_SOURCE_IMPORT_CHARS = 10 * 1024 * 1024
+    private const val BOOK_SOURCE_IMPORT_TIMEOUT_SECONDS = 60L
 
     /**
      * 工具结果的 text 已经是同一份 JSON 的序列化；超过该长度时不再重复内嵌
@@ -315,6 +322,18 @@ object McpServer {
                 "source" to mapOf("type" to "object", "description" to "BookSource JSON object")
             ),
             required = listOf("source")
+        ),
+        tool(
+            name = "book_source_import_url",
+            description = "Download book source JSON from a URL and save the parsed sources. Tries backup_urls in order when the primary URL fails; GitHub URLs also retry through gh-proxy.com/ and ghproxy.net/ mirror prefixes. Accepts a single source object or an array; sources are identified by the bookSourceUrl field.",
+            properties = mapOf(
+                "url" to stringSchema("Book source JSON file URL"),
+                "backup_urls" to mapOf(
+                    "type" to "array",
+                    "description" to "Optional fallback URLs, tried in order after the primary URL"
+                )
+            ),
+            required = listOf("url")
         ),
         tool(
             name = "book_source_delete",
@@ -626,6 +645,7 @@ object McpServer {
                 "/saveBookSource",
                 BookSourceController.saveSource(GSON.toJson(arguments.get("source")))
             )
+            "book_source_import_url" -> importBookSourceFromUrl(arguments)
             "book_source_delete" -> deleteBookSources(arguments)
             "book_source_set_enabled" -> setBookSourcesEnabled(arguments)
             "book_source_debug" -> runBookSourceDebug(arguments)
@@ -1003,6 +1023,125 @@ object McpServer {
             ),
             warnings = if (sources.size == urls.size) emptyList() else listOf("部分书源 url 未找到")
         )
+    }
+
+    // ------------------------------------------------------------------
+    // book_source_import_url：按网址导入书源
+    // ------------------------------------------------------------------
+
+    /** 这些域名的书源文件在国内直连不稳，依次追加镜像前缀重试。 */
+    private val bookSourceMirrorHosts = setOf(
+        "github.com",
+        "gist.githubusercontent.com",
+        "raw.githubusercontent.com"
+    )
+
+    private val bookSourceMirrorPrefixes = listOf(
+        "https://gh-proxy.com/",
+        "https://ghproxy.net/"
+    )
+
+    private fun isBookSourceMirrorHost(url: String): Boolean {
+        val host = runCatching { java.net.URI(url).host }.getOrNull() ?: return false
+        return host.lowercase(Locale.ROOT) in bookSourceMirrorHosts
+    }
+
+    /**
+     * 候选顺序：主 URL → backup_urls 逐个；GitHub 域名的每个候选再依次展开
+     * gh-proxy.com/、ghproxy.net/ 镜像前缀。第一个成功下载并解析出书源的候选生效。
+     */
+    private fun importBookSourceFromUrl(arguments: JsonObject): Map<String, Any?> {
+        val primaryUrl = arguments.asRequiredString("url")
+        val backupUrls = if (arguments.get("backup_urls")?.isJsonArray == true) {
+            arguments.asStringList("backup_urls")
+        } else {
+            emptyList()
+        }
+        val candidates = (listOf(primaryUrl) + backupUrls).flatMap { candidate ->
+            val trimmed = candidate.trim()
+            when {
+                trimmed.isEmpty() -> emptyList()
+                isBookSourceMirrorHost(trimmed) ->
+                    listOf(trimmed) + bookSourceMirrorPrefixes.map { prefix -> prefix + trimmed }
+                else -> listOf(trimmed)
+            }
+        }
+        require(candidates.isNotEmpty()) { "url is required" }
+
+        var lastError: String? = null
+        var fetchedText: String? = null
+        var fetchedUrl: String? = null
+        for (candidate in candidates) {
+            val download = runCatching {
+                runBlocking(Dispatchers.IO) {
+                    withTimeout(BOOK_SOURCE_IMPORT_TIMEOUT_SECONDS * 1000L) {
+                        okHttpClient.newCallStrResponse { url(candidate) }.body
+                    }
+                }
+            }
+            val text = download.getOrNull()
+            if (text.isNullOrBlank()) {
+                lastError = download.exceptionOrNull()?.localizedMessage ?: "下载内容为空"
+                continue
+            }
+            if (text.length > MAX_BOOK_SOURCE_IMPORT_CHARS) {
+                lastError = "下载内容超过 ${MAX_BOOK_SOURCE_IMPORT_CHARS} 字符上限"
+                continue
+            }
+            val sources = parseImportedBookSources(text)
+            if (sources.isEmpty()) {
+                lastError = "下载内容中没有可识别的书源（缺少 bookSourceUrl 字段）"
+                continue
+            }
+            fetchedText = text
+            fetchedUrl = candidate
+            break
+        }
+        val text = fetchedText
+            ?: return toolResult(
+                ok = false,
+                upstreamEndpoint = "native://bookSourceImportUrl",
+                normalizedData = mapOf(
+                    "imported_count" to 0,
+                    "results" to emptyList<Map<String, Any?>>(),
+                    "error_message" to (lastError ?: "下载失败")
+                ),
+                warnings = listOf(lastError ?: "下载失败")
+            )
+
+        val results = parseImportedBookSources(text).map { source ->
+            val saveData = BookSourceController.saveSource(GSON.toJson(source))
+            mapOf(
+                "url" to source.bookSourceUrl,
+                "name" to source.bookSourceName,
+                "ok" to saveData.isSuccess,
+                "error" to if (saveData.isSuccess) null else saveData.errorMsg
+            )
+        }
+        val importedCount = results.count { it["ok"] == true }
+        return toolResult(
+            ok = importedCount > 0,
+            upstreamEndpoint = "native://bookSourceImportUrl",
+            normalizedData = mapOf(
+                "imported_count" to importedCount,
+                "total" to results.size,
+                "fetched_url" to fetchedUrl,
+                "results" to results
+            ),
+            warnings = if (importedCount == results.size) {
+                emptyList()
+            } else {
+                listOf("部分书源保存失败，见 results 中的 error 字段")
+            }
+        )
+    }
+
+    /** 支持单对象或数组；按 bookSourceUrl 字段识别书源，空 URL 的条目直接丢弃。 */
+    private fun parseImportedBookSources(text: String): List<BookSource> {
+        return runCatching {
+            GSON.fromJsonArrayOrObject<BookSource>(text).getOrThrow()
+        }.getOrDefault(emptyList())
+            .filter { it.bookSourceUrl.isNotBlank() }
     }
 
     private fun runRssSourceDebug(arguments: JsonObject): Map<String, Any?> {

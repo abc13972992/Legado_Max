@@ -58,6 +58,7 @@ object McpToolCatalog {
                 "book_source_get",
                 "book_source_explore_kinds_get",
                 "book_source_save",
+                "book_source_import_url",
                 "book_source_delete",
                 "book_source_set_enabled",
                 "book_source_debug",
