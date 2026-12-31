@@ -188,19 +188,20 @@ private fun McpManageRelayCard(
                 onCheckedChange = { onAction(McpManageAction.SetRelayEnabled(it)) },
             )
         }
-        // 地址输入行常驻显示：开关打开要求先有地址，若输入框只在打开后出现会形成死循环；
-        // 无确认按钮，输入即保存
-        HorizontalDivider(
-            modifier = Modifier.padding(vertical = AppDimens.manageRowSpacing),
-            thickness = AppDimens.dividerThickness,
-        )
-        OutlinedTextField(
-            value = state.relayAddressDraft,
-            onValueChange = { onAction(McpManageAction.EditRelayAddress(it)) },
-            modifier = Modifier.fillMaxWidth(),
-            singleLine = true,
-            label = { Text(stringResource(R.string.mcp_relay_address_hint)) },
-        )
+        // 地址输入行仅在开关打开后显示；开启不再要求先填地址，填好即自动重连
+        if (state.relayEnabled) {
+            HorizontalDivider(
+                modifier = Modifier.padding(vertical = AppDimens.manageRowSpacing),
+                thickness = AppDimens.dividerThickness,
+            )
+            OutlinedTextField(
+                value = state.relayAddressDraft,
+                onValueChange = { onAction(McpManageAction.EditRelayAddress(it)) },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+                label = { Text(stringResource(R.string.mcp_relay_address_hint)) },
+            )
+        }
     }
 }
 

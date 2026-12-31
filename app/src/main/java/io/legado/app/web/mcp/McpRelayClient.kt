@@ -139,10 +139,16 @@ class McpRelayClient(
         scope.cancel()
     }
 
-    /** 网络切换等场景下的立即重连：断开当前连接，onFailure/onClosed 会走统一重连路径 */
+    /** 网络切换、地址更新等场景下的立即重连：有连接则断开走统一重连路径，未连接则直接建连 */
     fun reconnectNow() {
         if (!running) return
-        webSocket?.close(1000, "network changed")
+        val ws = webSocket
+        if (ws == null) {
+            // 空地址待命后填好地址、或此前连接从未建立：直接发起连接
+            connect()
+        } else {
+            ws.close(1000, "network changed")
+        }
     }
 
     // ---- 连接管理 ----

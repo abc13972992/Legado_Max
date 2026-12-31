@@ -184,15 +184,10 @@ class McpManageActivity : BaseComposeActivity() {
     /**
      * 中继开关：写偏好并启停 [McpRelayService]。
      *
-     * 地址为空时给出提示并回弹开关——空地址连不上任何东西，与其让服务在
-     * 重连退避里空转，不如第一次就拦住。
+     * 开启不要求先填地址：空地址时客户端静默待命（不空转重试），输入框随开关出现，
+     * 填好地址后 [McpRelayService.refreshAddress] 立即建连。
      */
     private fun setRelayEnabled(enabled: Boolean) {
-        if (enabled && viewModel.uiState.value.relayAddressDraft.isBlank()) {
-            toastOnUi(R.string.mcp_relay_address_empty)
-            viewModel.setRelayEnabled(false)
-            return
-        }
         viewModel.setRelayEnabled(enabled)
         if (enabled) {
             McpRelayService.start(this)
