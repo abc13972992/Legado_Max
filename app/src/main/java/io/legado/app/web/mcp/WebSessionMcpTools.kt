@@ -291,16 +291,26 @@ object WebSessionMcpTools {
             withTimeout(timeoutMs) {
                 suspendCancellableCoroutine { block ->
                     var done = false
-                    pooled.realWebView.webViewClient = object : WebViewClient() {
-                        override fun onPageFinished(view: WebView, finishedUrl: String) {
-                            session.lastUrl = finishedUrl
+                    // WebView 只允许主线程触碰：webViewClient 赋值与 loadUrl 一并投递到主线程
+                    mainHandler.post {
+                        try {
+                            pooled.realWebView.webViewClient = object : WebViewClient() {
+                                override fun onPageFinished(view: WebView, finishedUrl: String) {
+                                    session.lastUrl = finishedUrl
+                                    if (!done) {
+                                        done = true
+                                        block.resume(Unit)
+                                    }
+                                }
+                            }
+                            pooled.realWebView.loadUrl(url)
+                        } catch (e: Exception) {
                             if (!done) {
                                 done = true
-                                block.resume(Unit)
+                                block.resumeWithException(e)
                             }
                         }
                     }
-                    pooled.realWebView.loadUrl(url)
                     block.invokeOnCancellation {
                         if (!done) {
                             done = true
