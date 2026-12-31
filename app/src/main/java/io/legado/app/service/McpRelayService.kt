@@ -11,6 +11,7 @@ import io.legado.app.constant.IntentAction
 import io.legado.app.constant.NotificationId
 import io.legado.app.receiver.NetworkChangedListener
 import io.legado.app.ui.mcp.McpManageActivity
+import io.legado.app.utils.servicePendingIntent
 import io.legado.app.utils.startForegroundServiceCompat
 import io.legado.app.utils.startService
 import io.legado.app.utils.stopService
